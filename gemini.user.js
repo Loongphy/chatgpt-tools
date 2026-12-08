@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Enhancement
 // @namespace    https://loongphy.com
-// @version      1.9.0
+// @version      1.9.3
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=gemini.google.com
 // @description  Performance tweaks + squircle input, widescreen layout, right-edge conversation TOC, reading-start scroll, automatic message queueing, steer interruptions, direct model/thinking-level locking, and Tab model cycling
 // @author       Loongphy
@@ -167,6 +167,10 @@
 
     // 秒杀动画/过渡，但豁免功能性加载动画——否则 mat-progress-bar 的
     // indeterminate 滑动段会瞬移到终点，顶部进度条看起来"跳来跳去"。
+    // iteration-count 必须同时压到 1：只缩短 duration 杀不死 infinite
+    // 动画，只会让它高速循环。Nano Banana 3 落地页漂浮卡片的
+    // takeover-float（infinite + alternate）因此被冻结在随机相位、
+    // 重绘时跳位抖动；压到 1 次后 0.01ms 即结束并回到静态基础位置。
     const PERF_MOTION_KEEP = [
         'mat-progress-bar', 'mat-progress-spinner', 'mat-spinner',
         '.mdc-linear-progress', '.mdc-circular-progress',
@@ -179,6 +183,7 @@
         *:not(${PERF_MOTION_KEEP.join(',')}, ${PERF_MOTION_KEEP.map(s => s + ' *').join(',')})::after {
             animation-duration: 0.01ms !important;
             animation-delay: 0ms !important;
+            animation-iteration-count: 1 !important;
             transition-duration: 0.01ms !important;
             transition-delay: 0ms !important;
         }
