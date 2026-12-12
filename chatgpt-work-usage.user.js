@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Work Usage
 // @namespace    https://loongphy.com
-// @version      0.2.0
+// @version      0.2.1
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=chatgpt.com
 // @description  Shows the Codex (Work mode) 5-hour and weekly usage limits next to the + button of the chatgpt.com composer toolbar. The numbers come from the same API as Settings → Usage, refreshed automatically and on click.
 // @author       Loongphy
@@ -11,8 +11,8 @@
 // @grant        none
 // @run-at       document-start
 // @noframes
-// @downloadURL  https://github.com/Loongphy/chatgpt-usage/raw/refs/heads/main/chatgpt-work-usage.user.js
-// @updateURL    https://github.com/Loongphy/chatgpt-usage/raw/refs/heads/main/chatgpt-work-usage.user.js
+// @downloadURL  https://github.com/Loongphy/chatgpt-tools/raw/refs/heads/main/chatgpt-work-usage.user.js
+// @updateURL    https://github.com/Loongphy/chatgpt-tools/raw/refs/heads/main/chatgpt-work-usage.user.js
 // ==/UserScript==
 
 (function () {
