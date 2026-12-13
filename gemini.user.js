@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gemini Enhancement
 // @namespace    https://loongphy.com
-// @version      1.9.3
+// @version      1.9.4
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=gemini.google.com
 // @description  Performance tweaks + squircle input, widescreen layout, right-edge conversation TOC, reading-start scroll, automatic message queueing, steer interruptions, direct model/thinking-level locking, and Tab model cycling
 // @author       Loongphy
@@ -1607,7 +1607,13 @@
 
     function getComposerHost(editor = getComposerEditor()) {
         if (!editor) return null;
-        return editor.closest('input-area-v2, .input-area-container, input-container, form, [class*="input-area"], [class*="input-container"]')
+        // Prefer the full input area. The redesigned composer nests elements such as
+        // `.text-input-field.simplified-input-area` / `.input-area-fieldset` inside
+        // `input-area-v2`; matching `[class*="input-area"]` first would stop at those
+        // inner wrappers and hide attachments/buttons rendered as siblings.
+        return editor.closest('input-area-v2')
+            || editor.closest('.input-area-container, input-container, form')
+            || editor.closest('[class*="input-area"], [class*="input-container"]')
             || editor.parentElement;
     }
 
@@ -1621,6 +1627,13 @@
     function getComposerText(editor = getComposerEditor()) {
         if (!editor) return '';
         if ('value' in editor) return normalizePromptText(editor.value);
+        // Quill's DOM is split into one <p> per line, and innerText inserts an
+        // extra blank line between adjacent blocks. Prefer rich-textarea.value so
+        // multiline prompts are not silently doubled when read/restored.
+        const richTextarea = editor.closest && editor.closest('rich-textarea');
+        if (richTextarea && typeof richTextarea.value === 'string') {
+            return normalizePromptText(richTextarea.value);
+        }
         return normalizePromptText(editor.innerText || editor.textContent || '');
     }
 
@@ -1711,9 +1724,21 @@
         const host = getComposerHost(editor);
         if (!host) return false;
         const nodes = host.querySelectorAll(
-            'attachment, file-preview, [class*="attachment"], [class*="file-upload"], [data-test-id*="attachment"], [data-testid*="attachment"], img'
+            'attachment, file-preview, [class*="attachment"], [class*="file-preview"], [class*="file-upload"], [data-test-id*="attachment"], [data-testid*="attachment"], img'
         );
-        return Array.from(nodes).some((node) => !node.closest(`#${QUOTE_TRAY_ID}`));
+        return Array.from(nodes).some((node) => {
+            if (node.closest(`#${QUOTE_TRAY_ID}, #${QUEUE_HOST_ID}`)) return false;
+            // The redesigned composer always mounts its upload menu in a
+            // `.simplified-file-uploader` wrapper (and a hidden upload button).
+            // Both carry a `file-upload` class, so class-substring matching alone
+            // treated an empty composer as "has attachment" and silently skipped
+            // the quote-send path.
+            if (node.closest('.simplified-file-uploader, .hidden-uploader, [class*="upload-menu"], [class*="upload-button"], [role="menu"], [role="menuitem"]')) {
+                return false;
+            }
+            const rect = node.getBoundingClientRect();
+            return rect.width > 1 && rect.height > 1;
+        });
     }
 
     function hasComposerPayload(editor = getComposerEditor()) {
