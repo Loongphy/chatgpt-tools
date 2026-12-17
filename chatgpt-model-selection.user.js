@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         chatgpt model selection
+// @name         chatgpt model selection [已废弃]
 // @namespace    https://loongphy.com
-// @version      2.0.2
-// @description  Set default ChatGPT model & reasoning effort (default High, falling back to highest available lower reasoning level) when server policy leaves thinking_effort unset, dynamically reading available options from /backend-api/models
+// @version      2.0.3
+// @description  DEPRECATED — no longer maintained. The model catalog no longer exposes extended/High presets, so this script can only force Instant; it is now a no-op.
 // @author       Loongphy
 // @license      PolyForm-Noncommercial-1.0.0; https://polyformproject.org/licenses/noncommercial/1.0.0/
 // @match        https://chatgpt.com/*
@@ -12,10 +12,25 @@
 // @grant        GM_registerMenuCommand
 // @grant        unsafeWindow
 // @run-at       document-start
+// @deprecated   2026-12-17 —— /backend-api/models 只剩 instant 档，脚本会把默认模型强制回 gpt-6 / Instant，已改为 no-op
 // ==/UserScript==
+// ============================================================================
+// DEPRECATED（2026-12-17，build 470b6f93）
+//
+// 实测原生 `GET /backend-api/models`（含 merged=true）返回 2 个版本：
+//   - `6`    : 仅 1 个 preset `instant`（gpt-6）
+//   - `auto` : 0 个 preset
+// 且不再下发 `workspace_model_policy`。脚本默认目标为 `extended`/High，
+// `pickAutoHighPreset` 找不到 High 后只会在仅有的 instant preset 上回落，
+// 结果是把 `default_model_slug` 强制为 `gpt-6`、`thinking_effort` 置 null
+// （即 Instant），反而覆盖掉页面原生已达成的 auto / Medium 默认。
+// 已改为 no-op（`return;` 位于 IIFE 首行），让已安装版本自动失效。
+// 下方实现保留作历史参考。
+// ============================================================================
 
 (function () {
     "use strict";
+    return; // DEPRECATED: no-op, kept only so existing installs stop working
 
     // ================================================================
     //  Config & Storage

@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         ChatGPT Simple Sidebar
+// @name         ChatGPT Simple Sidebar [已废弃]
 // @namespace    https://loongphy.com
-// @version      0.1.1
-// @description  Replaces ChatGPT's complex paid multi-column navigation rail with the clean free-tier single-column sidebar, while preserving the New Chat Chat/Work mode toggle and placing Dot in the upper sidebar navigation.
+// @version      0.1.2
+// @description  DEPRECATED — no longer maintained. ChatGPT now serves the clean single-column sidebar natively; this script is a no-op.
 // @author       Loongphy
 // @license      PolyForm-Noncommercial-1.0.0; https://polyformproject.org/licenses/noncommercial/1.0.0/
 // @match        https://chatgpt.com/*
@@ -10,10 +10,22 @@
 // @grant        none
 // @run-at       document-start
 // @noframes
+// @deprecated   2026-12-17 —— 前端已原生旧式单栏侧栏，本脚本钩子全部失效，已改为 no-op，请勿安装/启用
 // ==/UserScript==
+// ============================================================================
+// DEPRECATED（2026-12-17，build 470b6f93）
+//
+// ChatGPT 前端已把核心 gate `3085093835` 移除（新 bundle 0 引用，且服务端原生
+// 已为 false），CSS 挂载属性 `data-app-shell-feature-navigation` 在服务端 HTML
+// 与 DOM 中均已不存在，layer `3651873258` 的 4 个参数与 unshift 钩子对应路径
+// 也已被 `window.__codexSidebarLayout` 机制取代。实测当前页面已是干净单栏侧栏。
+// 已改为 no-op（`return;` 位于 IIFE 首行），让已安装版本在更新后自动失效。
+// 下方实现保留作历史参考；详见 notes/sidebar-userscript-audit-2026-12-17.md。
+// ============================================================================
 
 (function () {
   'use strict';
+  return; // DEPRECATED: no-op, kept only so existing installs stop working
 
   const GATE_OVERRIDES = {
     '3085093835': false, // Disable multi-column feature-navigation rail; enable legacy/free sidebar

@@ -1,17 +1,30 @@
 // ==UserScript==
-// @name         ChatGPT Open in New Tab
+// @name         ChatGPT Open in New Tab [已废弃]
 // @namespace    https://loongphy.com
-// @version      0.3.1
-// @description  1) Turns the collapsed-sidebar titlebar "New chat" button (Ctrl+Shift+O, inside the rounded-lg bg-surface wrapper) into a real link so native browser actions work: open in new tab / new window, copy link, middle-click, Ctrl/Cmd+click. Plain left-click still opens a new chat in place. 2) Defaults every new conversation to "Chat" on surfaces showing the home composer Chat/Work mode toggle.
+// @version      0.3.2
+// @description  DEPRECATED — no longer needed. The sidebar already renders a native <a href="/"> and the home Chat/Work mode toggle is gone; this script is a no-op.
 // @author       Loongphy
 // @license      PolyForm-Noncommercial-1.0.0; https://polyformproject.org/licenses/noncommercial/1.0.0/
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
 // @run-at       document-start
+// @deprecated   2026-12-17 —— 原生已是 <a href="/"> 且 home-mode-toggle 挂载点消失，已改为 no-op
 // ==/UserScript==
+// ============================================================================
+// DEPRECATED（2026-12-17，build 470b6f93）
+//
+// 实测当前 UI（展开与折叠侧栏两种情况）：
+//   - 侧栏 New chat 已是原生 `<a href="/">`（2 处），无需 linkify；
+//   - `header/nav button` 中已无精确匹配 "New chat" 的按钮（折叠态标题栏
+//     只有 Show sidebar / Dot / Scheduled / More）；
+//   - `div[class*="home-mode-toggle"]` 挂载点数量 0，Chat/Work 默认修正失效。
+// 两个功能都已是死代码，故改为 no-op（`return;` 位于 IIFE 首行）。
+// 下方实现保留作历史参考。
+// ============================================================================
 
 (function () {
   'use strict';
+  return; // DEPRECATED: no-op, kept only so existing installs stop working
 
   const LINK_ATTR = 'data-cgpt-newchat-link';
 

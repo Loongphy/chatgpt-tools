@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Gemini Enhancement
 // @namespace    https://loongphy.com
-// @version      1.9.4
+// @version      1.9.5
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=gemini.google.com
-// @description  Performance tweaks + squircle input, widescreen layout, right-edge conversation TOC, reading-start scroll, automatic message queueing, steer interruptions, direct model/thinking-level locking, and Tab model cycling
+// @description  Performance tweaks + squircle input, widescreen layout, right-edge conversation TOC, reading-start scroll, automatic message queueing, steer interruptions, selection quotes / inline annotations, direct model/thinking-level locking, and Tab model cycling
 // @author       Loongphy
 // @license      PolyForm-Noncommercial-1.0.0; https://polyformproject.org/licenses/noncommercial/1.0.0/
 // @match        https://gemini.google.com/*
@@ -914,45 +914,38 @@
     const QUOTE_TRAY_ID = 'gemini-quote-tray';
     const QUOTE_PREVIEW_ID = 'gemini-quote-preview-popover';
     const QUOTE_CARD_ATTR = 'data-gemini-quote-card';
+    const ANNOTATION_LAYER_ID = 'gemini-annotation-layer';
+    const ANNOTATION_EDITOR_ID = 'gemini-annotation-editor';
+    const ANNOTATION_TRIGGER_CLASS = 'gemini-annotation-trigger';
 
     const QUEUE_STYLES = `
         #${QUEUE_HOST_ID}, .${QUEUE_SEND_BTN_CLASS} {
-            --gmq-bg: #f3f5f8;
+            --gmq-bg: #ffffff;
             --gmq-surface-hover: rgba(31, 31, 31, .05);
-            --gmq-border: rgba(31, 31, 31, .10);
-            --gmq-divider: rgba(31, 31, 31, .07);
+            --gmq-border: rgba(31, 31, 31, .11);
             --gmq-fg: #1f1f1f;
-            --gmq-fg-muted: rgba(31, 31, 31, .58);
-            --gmq-pill-bg: rgba(255, 255, 255, .92);
-            --gmq-pill-border: rgba(31, 31, 31, .12);
-            --gmq-pill-hover-bg: rgba(11, 87, 208, .10);
-            --gmq-pill-hover-border: rgba(11, 87, 208, .28);
+            --gmq-icon: rgba(31, 31, 31, .45);
+            --gmq-action: rgba(31, 31, 31, .55);
             --gmq-accent: #0b57d0;
             --gmq-danger: #c5221f;
             --gmq-danger-bg: rgba(197, 34, 31, .10);
             --gmq-badge-bg: rgba(31, 31, 31, .07);
-            --gmq-shadow: 0 -4px 14px rgba(0, 0, 0, .05);
             --gmq-send-bg: var(--lumi-sys-color-acc-color--accent, #0b57d0);
             --gmq-send-fg: #ffffff;
             color-scheme: light;
         }
         body.dark-theme #${QUEUE_HOST_ID},
         body.dark-theme .${QUEUE_SEND_BTN_CLASS} {
-            --gmq-bg: #161718;
-            --gmq-surface-hover: rgba(255, 255, 255, .055);
-            --gmq-border: rgba(255, 255, 255, .09);
-            --gmq-divider: rgba(255, 255, 255, .06);
+            --gmq-bg: #171819;
+            --gmq-surface-hover: rgba(255, 255, 255, .06);
+            --gmq-border: rgba(255, 255, 255, .10);
             --gmq-fg: #e8eaed;
-            --gmq-fg-muted: rgba(232, 234, 237, .58);
-            --gmq-pill-bg: rgba(255, 255, 255, .06);
-            --gmq-pill-border: rgba(255, 255, 255, .11);
-            --gmq-pill-hover-bg: rgba(168, 199, 250, .16);
-            --gmq-pill-hover-border: rgba(168, 199, 250, .34);
+            --gmq-icon: rgba(232, 234, 237, .48);
+            --gmq-action: rgba(232, 234, 237, .58);
             --gmq-accent: #a8c7fa;
             --gmq-danger: #f28b82;
             --gmq-danger-bg: rgba(242, 139, 130, .14);
             --gmq-badge-bg: rgba(255, 255, 255, .08);
-            --gmq-shadow: 0 -4px 18px rgba(0, 0, 0, .24);
             --gmq-send-bg: var(--lumi-sys-color-acc-color--accent, var(--gem-sys-color--primary-container, #1f3b9b));
             --gmq-send-fg: var(--lumi-sys-color--on-surface, var(--gem-sys-color--on-primary-container, #e6e6e6));
             color-scheme: dark;
@@ -960,21 +953,16 @@
         @media (prefers-color-scheme: dark) {
             body:not(.light-theme):not(.dark-theme) #${QUEUE_HOST_ID},
             body:not(.light-theme):not(.dark-theme) .${QUEUE_SEND_BTN_CLASS} {
-                --gmq-bg: #161718;
-                --gmq-surface-hover: rgba(255, 255, 255, .055);
-                --gmq-border: rgba(255, 255, 255, .09);
-                --gmq-divider: rgba(255, 255, 255, .06);
+                --gmq-bg: #171819;
+                --gmq-surface-hover: rgba(255, 255, 255, .06);
+                --gmq-border: rgba(255, 255, 255, .10);
                 --gmq-fg: #e8eaed;
-                --gmq-fg-muted: rgba(232, 234, 237, .58);
-                --gmq-pill-bg: rgba(255, 255, 255, .06);
-                --gmq-pill-border: rgba(255, 255, 255, .11);
-                --gmq-pill-hover-bg: rgba(168, 199, 250, .16);
-                --gmq-pill-hover-border: rgba(168, 199, 250, .34);
+                --gmq-icon: rgba(232, 234, 237, .48);
+                --gmq-action: rgba(232, 234, 237, .58);
                 --gmq-accent: #a8c7fa;
                 --gmq-danger: #f28b82;
                 --gmq-danger-bg: rgba(242, 139, 130, .14);
                 --gmq-badge-bg: rgba(255, 255, 255, .08);
-                --gmq-shadow: 0 -4px 18px rgba(0, 0, 0, .24);
                 --gmq-send-bg: var(--lumi-sys-color-acc-color--accent, var(--gem-sys-color--primary-container, #1f3b9b));
                 --gmq-send-fg: var(--lumi-sys-color--on-surface, var(--gem-sys-color--on-primary-container, #e6e6e6));
                 color-scheme: dark;
@@ -987,15 +975,14 @@
             max-width: 100%;
             box-sizing: border-box;
             margin: 0 auto -14px;
-            padding: 8px 10px 20px;
+            padding: 4px 10px 18px;
             border: 1px solid var(--gmq-border);
             border-bottom: 0;
-            border-radius: 18px 18px 0 0;
+            border-radius: 14px 14px 0 0;
             background: var(--gmq-bg);
             color: var(--gmq-fg);
-            box-shadow: var(--gmq-shadow);
             font-family: "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
-            font-size: 13px;
+            font-size: 13.5px;
         }
         #${QUEUE_HOST_ID} + input-area-v2 {
             position: relative;
@@ -1006,72 +993,21 @@
                 width: calc(100% - 24px);
             }
         }
-        #${QUEUE_HOST_ID} .gemini-queue-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            margin-bottom: 3px;
-            padding: 0 6px 6px;
-            border-bottom: 1px solid var(--gmq-divider);
-            color: var(--gmq-fg-muted);
-            font-size: 11.5px;
-            line-height: 1.25;
-        }
-        #${QUEUE_HOST_ID} .gemini-queue-status {
-            display: inline-flex;
-            align-items: center;
-            min-width: 0;
-            gap: 6px;
-            font-weight: 500;
-        }
-        #${QUEUE_HOST_ID} .gemini-queue-dot {
-            flex: 0 0 auto;
-            width: 6px;
-            height: 6px;
-            border-radius: 999px;
-            background: var(--gmq-accent);
-            opacity: .88;
-        }
-        #${QUEUE_HOST_ID} .gemini-queue-hint {
-            opacity: .72;
-            font-weight: 400;
-            white-space: nowrap;
-        }
-        @media (max-width: 520px) {
-            #${QUEUE_HOST_ID} .gemini-queue-hint {
-                display: none;
-            }
-        }
-        #${QUEUE_HOST_ID} .gemini-queue-clear {
-            flex: 0 0 auto;
-            padding: 2px 8px;
-            border: 0;
-            border-radius: 999px;
-            background: transparent;
-            color: inherit;
-            cursor: pointer;
-            font: inherit;
-        }
-        #${QUEUE_HOST_ID} .gemini-queue-clear:hover {
-            background: var(--gmq-surface-hover);
-            color: var(--gmq-fg);
-        }
         #${QUEUE_HOST_ID} .gemini-queue-list {
             display: flex;
             flex-direction: column;
             gap: 2px;
-            max-height: 164px;
+            max-height: 152px;
             overflow-y: auto;
             scrollbar-width: thin;
         }
         #${QUEUE_HOST_ID} .gemini-queue-item {
             display: flex;
             align-items: center;
-            gap: 8px;
-            min-height: 34px;
-            padding: 5px 6px 5px 8px;
-            border-radius: 10px;
+            gap: 10px;
+            min-height: 32px;
+            padding: 3px 4px 3px 6px;
+            border-radius: 8px;
             background: transparent;
             box-sizing: border-box;
         }
@@ -1083,18 +1019,23 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 14px;
-            height: 14px;
-            color: var(--gmq-fg-muted);
+            width: 15px;
+            height: 15px;
+            color: var(--gmq-icon);
         }
-        #${QUEUE_HOST_ID} .gemini-queue-lead[data-next="true"] {
-            color: var(--gmq-accent);
+        #${QUEUE_HOST_ID} .gemini-queue-lead svg,
+        #${QUEUE_HOST_ID} .gemini-queue-steer svg,
+        #${QUEUE_HOST_ID} .gemini-queue-icon-btn svg {
+            display: block;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.7;
+            stroke-linecap: round;
+            stroke-linejoin: round;
         }
         #${QUEUE_HOST_ID} .gemini-queue-lead svg {
-            width: 14px;
-            height: 14px;
-            display: block;
-            fill: currentColor;
+            width: 15px;
+            height: 15px;
         }
         #${QUEUE_HOST_ID} .gemini-queue-body {
             flex: 1 1 auto;
@@ -1112,7 +1053,7 @@
             padding: 0 7px;
             border-radius: 999px;
             background: var(--gmq-badge-bg);
-            color: var(--gmq-fg-muted);
+            color: var(--gmq-action);
             font-size: 11px;
             line-height: 1;
             white-space: nowrap;
@@ -1129,7 +1070,7 @@
             overflow: hidden;
             color: var(--gmq-fg);
             text-align: left;
-            font-size: 13px;
+            font-size: 13.5px;
             line-height: 1.4;
             white-space: nowrap;
             text-overflow: ellipsis;
@@ -1144,29 +1085,26 @@
             display: inline-flex;
             align-items: center;
             gap: 4px;
-            height: 24px;
-            padding: 0 9px;
-            border: 1px solid var(--gmq-pill-border);
-            border-radius: 999px;
-            background: var(--gmq-pill-bg);
-            color: var(--gmq-fg);
+            height: 26px;
+            padding: 0 6px;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--gmq-action);
             cursor: pointer;
             font: inherit;
-            font-size: 11.5px;
-            font-weight: 500;
+            font-size: 13px;
+            font-weight: 400;
             line-height: 1;
             white-space: nowrap;
         }
         #${QUEUE_HOST_ID} .gemini-queue-steer svg {
-            width: 12px;
-            height: 12px;
-            display: block;
-            fill: currentColor;
+            width: 14px;
+            height: 14px;
         }
         #${QUEUE_HOST_ID} .gemini-queue-steer:hover:not(:disabled) {
-            background: var(--gmq-pill-hover-bg);
-            border-color: var(--gmq-pill-hover-border);
-            color: var(--gmq-accent);
+            background: var(--gmq-surface-hover);
+            color: var(--gmq-fg);
         }
         #${QUEUE_HOST_ID} .gemini-queue-steer:disabled {
             cursor: default;
@@ -1176,25 +1114,18 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 24px;
-            height: 24px;
+            width: 26px;
+            height: 26px;
             padding: 0;
             border: 0;
-            border-radius: 999px;
+            border-radius: 6px;
             background: transparent;
-            color: var(--gmq-fg-muted);
+            color: var(--gmq-action);
             cursor: pointer;
-            opacity: .72;
-        }
-        #${QUEUE_HOST_ID} .gemini-queue-item:hover .gemini-queue-icon-btn,
-        #${QUEUE_HOST_ID} .gemini-queue-icon-btn:focus-visible {
-            opacity: 1;
         }
         #${QUEUE_HOST_ID} .gemini-queue-icon-btn svg {
-            width: 13px;
-            height: 13px;
-            display: block;
-            fill: currentColor;
+            width: 14px;
+            height: 14px;
         }
         #${QUEUE_HOST_ID} .gemini-queue-edit:hover {
             background: var(--gmq-surface-hover);
@@ -1499,6 +1430,279 @@
         }
     `;
 
+    const ANNOTATION_STYLES = `
+        #${ANNOTATION_LAYER_ID} {
+            --ga-bg: #ffffff;
+            --ga-fg: #1f1f1f;
+            --ga-border: rgba(31, 31, 31, .14);
+            --ga-bubble-bg: #303030;
+            --ga-bubble-fg: #f4f4f4;
+            --ga-bubble-border: rgba(255, 255, 255, .14);
+            --ga-highlight: rgba(11, 87, 208, .18);
+            --ga-badge-bg: #1a73e8;
+            --ga-badge-fg: #ffffff;
+            --ga-shadow: 0 12px 32px rgba(0, 0, 0, .22), 0 2px 8px rgba(0, 0, 0, .12);
+            color-scheme: light;
+            font-family: "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+        }
+        body.dark-theme #${ANNOTATION_LAYER_ID} {
+            --ga-bg: #2f2f2f;
+            --ga-fg: #f1f3f4;
+            --ga-border: rgba(255, 255, 255, .16);
+            --ga-bubble-bg: #303030;
+            --ga-bubble-fg: #f4f4f4;
+            --ga-bubble-border: rgba(255, 255, 255, .16);
+            --ga-highlight: rgba(138, 180, 248, .22);
+            --ga-badge-bg: #1a8cff;
+            --ga-badge-fg: #ffffff;
+            --ga-shadow: 0 14px 38px rgba(0, 0, 0, .48), 0 2px 10px rgba(0, 0, 0, .28);
+            color-scheme: dark;
+        }
+        @media (prefers-color-scheme: dark) {
+            body:not(.light-theme):not(.dark-theme) #${ANNOTATION_LAYER_ID} {
+                --ga-bg: #2f2f2f;
+                --ga-fg: #f1f3f4;
+                --ga-border: rgba(255, 255, 255, .16);
+                --ga-bubble-bg: #303030;
+                --ga-bubble-fg: #f4f4f4;
+                --ga-bubble-border: rgba(255, 255, 255, .16);
+                --ga-highlight: rgba(138, 180, 248, .22);
+                --ga-badge-bg: #1a8cff;
+                --ga-badge-fg: #ffffff;
+                --ga-shadow: 0 14px 38px rgba(0, 0, 0, .48), 0 2px 10px rgba(0, 0, 0, .28);
+                color-scheme: dark;
+            }
+        }
+        #${ANNOTATION_LAYER_ID} {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483000;
+            overflow: hidden;
+            pointer-events: none;
+            box-sizing: border-box;
+        }
+        #${ANNOTATION_LAYER_ID} * {
+            box-sizing: border-box;
+        }
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-highlight {
+            position: fixed;
+            pointer-events: none;
+            background: var(--ga-highlight);
+            border-radius: 3px;
+            mix-blend-mode: normal;
+        }
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-badge {
+            position: fixed;
+            pointer-events: auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 30px;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            border: 2px solid #ffffff;
+            border-radius: 999px;
+            background: var(--ga-badge-bg);
+            color: var(--ga-badge-fg);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, .36);
+            cursor: pointer;
+            font: 700 14px/1 "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-badge:hover {
+            filter: brightness(1.08);
+        }
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-bubble {
+            position: fixed;
+            pointer-events: auto;
+            max-width: min(360px, calc(100vw - 24px));
+            padding: 9px 16px;
+            border: 1px solid var(--ga-bubble-border);
+            border-radius: 16px;
+            background: var(--ga-bubble-bg);
+            color: var(--ga-bubble-fg);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, .26);
+            cursor: pointer;
+            font: 400 14px/1.45 "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+            user-select: none;
+        }
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-bubble.is-empty {
+            opacity: .72;
+        }
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-badge:focus-visible,
+        #${ANNOTATION_LAYER_ID} .gemini-annotation-bubble:focus-visible {
+            outline: 2px solid var(--ga-badge-bg);
+            outline-offset: 2px;
+        }
+        #${ANNOTATION_EDITOR_ID} {
+            position: fixed;
+            z-index: 2147483001;
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+            width: 320px;
+            max-width: calc(100vw - 24px);
+            padding: 8px 8px 8px 14px;
+            border: 1px solid rgba(255, 255, 255, .16);
+            border-radius: 22px;
+            background: #2f2f2f;
+            color: #f1f3f4;
+            box-shadow: 0 14px 38px rgba(0, 0, 0, .48), 0 2px 10px rgba(0, 0, 0, .28);
+            box-sizing: border-box;
+            font-family: "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+            color-scheme: dark;
+        }
+        body:not(.dark-theme):not(.light-theme) #${ANNOTATION_EDITOR_ID} {
+            border-color: rgba(31, 31, 31, .14);
+            background: #ffffff;
+            color: #1f1f1f;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, .22), 0 2px 8px rgba(0, 0, 0, .12);
+            color-scheme: light;
+        }
+        body.light-theme #${ANNOTATION_EDITOR_ID} {
+            border-color: rgba(31, 31, 31, .14);
+            background: #ffffff;
+            color: #1f1f1f;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, .22), 0 2px 8px rgba(0, 0, 0, .12);
+            color-scheme: light;
+        }
+        @media (prefers-color-scheme: light) {
+            body:not(.dark-theme):not(.light-theme) #${ANNOTATION_EDITOR_ID} {
+                border-color: rgba(31, 31, 31, .14);
+                background: #ffffff;
+                color: #1f1f1f;
+                box-shadow: 0 12px 32px rgba(0, 0, 0, .22), 0 2px 8px rgba(0, 0, 0, .12);
+                color-scheme: light;
+            }
+        }
+        @media (prefers-color-scheme: dark) {
+            body:not(.dark-theme):not(.light-theme) #${ANNOTATION_EDITOR_ID} {
+                border-color: rgba(255, 255, 255, .16);
+                background: #2f2f2f;
+                color: #f1f3f4;
+                box-shadow: 0 14px 38px rgba(0, 0, 0, .48), 0 2px 10px rgba(0, 0, 0, .28);
+                color-scheme: dark;
+            }
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-input {
+            flex: 1 1 auto;
+            min-width: 0;
+            min-height: 28px;
+            max-height: 140px;
+            padding: 5px 0;
+            margin: 0;
+            border: 0;
+            outline: 0;
+            resize: none;
+            background: transparent;
+            color: inherit;
+            font: 400 14px/1.45 "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-input::placeholder {
+            color: rgba(241, 243, 244, .56);
+        }
+        body.light-theme #${ANNOTATION_EDITOR_ID} .gemini-annotation-input::placeholder {
+            color: rgba(31, 31, 31, .48);
+        }
+        @media (prefers-color-scheme: light) {
+            body:not(.dark-theme):not(.light-theme) #${ANNOTATION_EDITOR_ID} .gemini-annotation-input::placeholder {
+                color: rgba(31, 31, 31, .48);
+            }
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-submit,
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-delete {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            border: 0;
+            border-radius: 999px;
+            cursor: pointer;
+            font: 500 12px/1 "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+            user-select: none;
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-submit {
+            background: #0b57d0;
+            color: #ffffff;
+        }
+        body.dark-theme #${ANNOTATION_EDITOR_ID} .gemini-annotation-submit {
+            background: #1a8cff;
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-submit:hover {
+            filter: brightness(1.08);
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-delete {
+            background: rgba(255, 255, 255, .10);
+            color: rgba(241, 243, 244, .74);
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-delete:hover {
+            background: rgba(242, 139, 130, .20);
+            color: #f28b82;
+        }
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-submit:focus-visible,
+        #${ANNOTATION_EDITOR_ID} .gemini-annotation-delete:focus-visible {
+            outline: 2px solid #1a8cff;
+            outline-offset: 2px;
+        }
+        #${ANNOTATION_EDITOR_ID} svg {
+            display: block;
+            fill: currentColor;
+        }
+        .${ANNOTATION_TRIGGER_CLASS} {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 48px;
+            padding: 0 16px;
+            margin-left: 8px;
+            border: 1px solid rgba(31, 31, 31, .12);
+            border-radius: 9999px;
+            background: #ffffff;
+            color: #1f1f1f;
+            cursor: pointer;
+            font: 500 14px/1 "HarmonyOS Sans SC", "Google Sans Text", "Google Sans", Roboto, Arial, sans-serif;
+            white-space: nowrap;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        body.dark-theme .${ANNOTATION_TRIGGER_CLASS} {
+            border-color: transparent;
+            background: #1f1f1f;
+            color: #e6e6e6;
+        }
+        @media (prefers-color-scheme: dark) {
+            body:not(.light-theme):not(.dark-theme) .${ANNOTATION_TRIGGER_CLASS} {
+                border-color: transparent;
+                background: #1f1f1f;
+                color: #e6e6e6;
+            }
+        }
+        .${ANNOTATION_TRIGGER_CLASS}:hover {
+            filter: brightness(1.06);
+        }
+        .${ANNOTATION_TRIGGER_CLASS} svg {
+            display: block;
+            width: 16px;
+            height: 16px;
+            fill: currentColor;
+        }
+        highlight-to-ask-menu.gemini-has-annotation-trigger {
+            display: inline-flex !important;
+            align-items: center;
+        }
+    `;
+
     const queueState = {
         enabled: readPref(QUEUE_STORAGE_KEY, DEFAULT_QUEUE_ENABLED),
         queues: new Map(),
@@ -1615,6 +1819,55 @@
             || editor.closest('.input-area-container, input-container, form')
             || editor.closest('[class*="input-area"], [class*="input-container"]')
             || editor.parentElement;
+    }
+
+    const COMPOSER_POPUP_SEL = [
+        '#at-mentions-v2-panel',
+        '.at-mentions-v2-panel',
+        '.at-mentions-menu-redesign-panel',
+        '.cdk-overlay-pane [role="menu"]',
+        '.cdk-overlay-pane [role="listbox"]',
+        '.cdk-overlay-pane [class*="at-mention"]',
+        '.cdk-overlay-pane [class*="mention-menu"]',
+        '.cdk-overlay-pane [class*="autocomplete"]',
+        '.cdk-overlay-pane mat-autocomplete',
+        '.cdk-overlay-pane .mat-mdc-autocomplete-panel',
+    ].join(', ');
+
+    function isComposerEditorTarget(target, editor = getComposerEditor()) {
+        if (!target || !editor) return false;
+        if (target === editor) return true;
+        const rich = editor.closest && editor.closest('rich-textarea');
+        if (rich && target === rich) return true;
+        if (target.nodeType === Node.ELEMENT_NODE && editor.contains(target)) return true;
+        if (target.nodeType === Node.TEXT_NODE && target.parentElement && editor.contains(target.parentElement)) return true;
+        return false;
+    }
+
+    function isComposerPopupOpen(editor = getComposerEditor()) {
+        const ariaHosts = [];
+        if (editor) {
+            ariaHosts.push(editor);
+            const rich = editor.closest && editor.closest('rich-textarea, [role="combobox"], [aria-haspopup]');
+            if (rich && rich !== editor) ariaHosts.push(rich);
+        }
+        for (const host of ariaHosts) {
+            if (host.getAttribute('aria-expanded') === 'true') return true;
+            for (const attr of ['aria-owns', 'aria-controls', 'aria-activedescendant']) {
+                const raw = host.getAttribute(attr);
+                if (!raw) continue;
+                for (const id of raw.trim().split(/\s+/)) {
+                    if (!id) continue;
+                    const popup = document.getElementById(id);
+                    if (popup && isVisibleElement(popup)) return true;
+                }
+            }
+        }
+        const popups = document.querySelectorAll(COMPOSER_POPUP_SEL);
+        for (const popup of popups) {
+            if (isVisibleElement(popup)) return true;
+        }
+        return false;
     }
 
     function normalizePromptText(text) {
@@ -2031,15 +2284,23 @@
         const [item] = items.splice(index, 1);
         const currentText = getComposerText(editor);
         const currentQuotes = getCurrentQuotes(false).slice();
+        const currentAnnotations = getCurrentAnnotations(false).slice();
         if (currentText && !composerHasAttachments(editor)) {
             items.splice(index, 0, {
                 id: queueState.nextId++,
                 text: currentText,
                 quotes: takeCurrentQuotes(),
+                annotations: takeCurrentAnnotations(),
             });
             if (item.quotes && item.quotes.length) setCurrentQuotes(item.quotes);
-        } else if (item.quotes && item.quotes.length) {
-            setCurrentQuotes(item.quotes.concat(currentQuotes.filter(q => !item.quotes.some(iq => iq.text === q.text))));
+            if (item.annotations && item.annotations.length) setCurrentAnnotations(item.annotations);
+        } else {
+            if (item.quotes && item.quotes.length) {
+                setCurrentQuotes(item.quotes.concat(currentQuotes.filter(q => !item.quotes.some(iq => iq.text === q.text))));
+            }
+            if (item.annotations && item.annotations.length) {
+                setCurrentAnnotations(item.annotations.concat(currentAnnotations.filter(a => !item.annotations.some(ia => ia.id === a.id || (ia.text === a.text && (ia.note || '') === (a.note || ''))))));
+            }
         }
 
         setComposerText(editor, item.text || '');
@@ -2057,71 +2318,40 @@
         }
         const host = ensureQueueHost();
         if (!host) return;
-        const generating = isGeminiGenerating();
         const signature = JSON.stringify([
             currentConversationKey(),
-            items.map(item => [item.id, item.text, item.quotes ? item.quotes.length : 0]),
+            items.map(item => [
+                item.id,
+                item.text,
+                item.quotes ? item.quotes.length : 0,
+                item.annotations ? item.annotations.length : 0,
+            ]),
             queueState.steering,
             queueState.pumping,
-            generating,
         ]);
         if (signature === queueState.renderSignature && host.childElementCount) return;
         queueState.renderSignature = signature;
         host.textContent = '';
 
-        const header = document.createElement('div');
-        header.className = 'gemini-queue-header';
-
-        const status = document.createElement('span');
-        status.className = 'gemini-queue-status';
-        const dot = document.createElement('span');
-        dot.className = 'gemini-queue-dot';
-        dot.setAttribute('aria-hidden', 'true');
-        status.appendChild(dot);
-
-        const label = document.createElement('span');
-        label.textContent = queueState.steering
-            ? `插队中 · ${items.length}`
-            : queueState.pumping ? `发送中 · ${items.length}` : `排队中 · ${items.length}`;
-        status.appendChild(label);
-
-        const hint = document.createElement('span');
-        hint.className = 'gemini-queue-hint';
-        hint.textContent = generating ? '回答结束后自动发送' : '准备发送';
-        status.appendChild(hint);
-        header.appendChild(status);
-
-        const clear = document.createElement('button');
-        clear.type = 'button';
-        clear.className = 'gemini-queue-clear';
-        clear.textContent = '清空';
-        clear.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            items.length = 0;
-            renderQueue();
-        });
-        header.appendChild(clear);
-        host.appendChild(header);
-
         const list = document.createElement('div');
         list.className = 'gemini-queue-list';
-        items.forEach((item, index) => {
+        items.forEach((item) => {
             const row = document.createElement('div');
             row.className = 'gemini-queue-item';
 
             const lead = document.createElement('span');
             lead.className = 'gemini-queue-lead';
-            if (index === 0) lead.dataset.next = 'true';
-            lead.appendChild(createSvgIcon('0 0 16 16', [
-                'M3.5 3.25a.75.75 0 0 1 .75.75v4.25A1.75 1.75 0 0 0 6 10h5.44l-1.97-1.97a.75.75 0 1 1 1.06-1.06l3.25 3.25a.75.75 0 0 1 0 1.06l-3.25 3.25a.75.75 0 1 1-1.06-1.06l1.97-1.97H6A3.25 3.25 0 0 1 2.75 8.25V4a.75.75 0 0 1 .75-.75Z',
-            ], 14));
+            lead.appendChild(createSvgIcon('0 0 24 24', [
+                'M4 5v7a2 2 0 0 0 2 2h12',
+                'M14 10l4 4-4 4',
+            ], 15));
             row.appendChild(lead);
 
             const body = document.createElement('div');
             body.className = 'gemini-queue-body';
 
             const quoteCount = item.quotes ? item.quotes.length : 0;
+            const annotationCount = item.annotations ? item.annotations.length : 0;
             if (quoteCount > 0) {
                 const badge = document.createElement('span');
                 badge.className = 'gemini-queue-quote-badge';
@@ -2131,12 +2361,24 @@
                 badge.appendChild(badgeText);
                 body.appendChild(badge);
             }
+            if (annotationCount > 0) {
+                const badge = document.createElement('span');
+                badge.className = 'gemini-queue-quote-badge';
+                badge.appendChild(createSvgIcon('0 0 16 16', QUOTE_ICON_PATHS, 11));
+                const badgeText = document.createElement('span');
+                badgeText.textContent = annotationCount === 1 ? '批注' : `批注 ×${annotationCount}`;
+                badge.appendChild(badgeText);
+                body.appendChild(badge);
+            }
 
             const text = document.createElement('div');
             text.className = 'gemini-queue-text';
             text.textContent = item.text;
-            text.title = quoteCount > 0
-                ? `[包含 ${quoteCount} 段引用]\n${item.text}`
+            const meta = [];
+            if (quoteCount > 0) meta.push(`${quoteCount} 段引用`);
+            if (annotationCount > 0) meta.push(`${annotationCount} 条批注`);
+            text.title = meta.length
+                ? `[包含 ${meta.join('、')}]\n${item.text}`
                 : item.text;
             body.appendChild(text);
             row.appendChild(body);
@@ -2147,11 +2389,12 @@
             const steer = document.createElement('button');
             steer.type = 'button';
             steer.className = 'gemini-queue-steer';
-            steer.appendChild(createSvgIcon('0 0 16 16', [
-                'M8 2.25a.75.75 0 0 1 .53.22l4 4a.75.75 0 0 1-1.06 1.06L8.75 4.81V13a.75.75 0 0 1-1.5 0V4.81L4.53 7.53a.75.75 0 0 1-1.06-1.06l4-4A.75.75 0 0 1 8 2.25Z',
-            ], 12));
+            steer.appendChild(createSvgIcon('0 0 24 24', [
+                'M19 6v6a2 2 0 0 1-2 2H6',
+                'M10 10l-4 4 4 4',
+            ], 14));
             const steerText = document.createElement('span');
-            steerText.textContent = '插队';
+            steerText.textContent = '插话';
             steer.appendChild(steerText);
             steer.title = '停止当前输出并立即发送';
             steer.setAttribute('aria-label', '停止当前输出并立即发送');
@@ -2166,9 +2409,10 @@
             const edit = document.createElement('button');
             edit.type = 'button';
             edit.className = 'gemini-queue-icon-btn gemini-queue-edit';
-            edit.appendChild(createSvgIcon('0 0 16 16', [
-                'M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10ZM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5Zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5Zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325Z',
-            ], 13));
+            edit.appendChild(createSvgIcon('0 0 24 24', [
+                'M12 20h9',
+                'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z',
+            ], 14));
             edit.title = '放回输入框编辑';
             edit.setAttribute('aria-label', '放回输入框编辑');
             edit.addEventListener('click', (event) => {
@@ -2181,10 +2425,13 @@
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'gemini-queue-icon-btn gemini-queue-delete';
-            del.appendChild(createSvgIcon('0 0 16 16', [
-                'M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6Z',
-                'M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1ZM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118ZM2.5 3h11V2h-11v1Z',
-            ], 13));
+            del.appendChild(createSvgIcon('0 0 24 24', [
+                'M3 6h18',
+                'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2',
+                'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6',
+                'M10 11v6',
+                'M14 11v6',
+            ], 14));
             del.title = '移除';
             del.setAttribute('aria-label', '移除');
             del.addEventListener('click', (event) => {
@@ -2212,8 +2459,9 @@
         const text = getComposerText(editor);
         if (!editor || !text || composerHasAttachments(editor)) return false;
         const quotes = takeCurrentQuotes();
+        const annotations = takeCurrentAnnotations();
         const items = getCurrentQueueItems(true);
-        items.push({ id: queueState.nextId++, text, quotes });
+        items.push({ id: queueState.nextId++, text, quotes, annotations });
         clearComposer(editor);
         renderQuoteTray();
         renderQueue();
@@ -2335,7 +2583,7 @@
 
         const startHref = location.href;
         const savedDraft = getComposerText(editor);
-        const composedText = composePromptWithQuotes(item.text, item.quotes);
+        const composedText = composePromptWithQuotes(item.text, item.quotes, item.annotations);
         const normalizedComposed = normalizePromptText(composedText);
         try {
             const result = await attemptSendPrompt(editor, composedText, startHref, () => items[0] === item, item.text);
@@ -2428,7 +2676,7 @@
 
     function steerQueueItem(id) {
         const item = getCurrentQueueItems(false).find(entry => entry.id === id);
-        if (item) steerPromptText(composePromptWithQuotes(item.text, item.quotes), item, item.text);
+        if (item) steerPromptText(composePromptWithQuotes(item.text, item.quotes, item.annotations), item, item.text);
     }
 
     function shouldSteerComposerInput() {
@@ -2443,7 +2691,8 @@
         const text = getComposerText(editor);
         if (!editor || !text) return false;
         const quotes = takeCurrentQuotes();
-        const composed = composePromptWithQuotes(text, quotes);
+        const annotations = takeCurrentAnnotations();
+        const composed = composePromptWithQuotes(text, quotes, annotations);
         clearComposer(editor);
         renderQuoteTray();
         Promise.resolve(steerPromptText(composed, null, text)).then((started) => {
@@ -2453,6 +2702,9 @@
                 if (quotes.length) {
                     restoreCurrentQuotes(quotes, true);
                     renderQuoteTray();
+                }
+                if (annotations.length) {
+                    restoreCurrentAnnotations(annotations, true);
                 }
             }
         });
@@ -2543,6 +2795,23 @@
         handlersInstalled: false,
     };
 
+    const annotationState = {
+        byConv: new Map(),
+        nextId: 1,
+        href: location.href,
+        lastAnchor: null,
+        lastAnchorAt: 0,
+        layer: null,
+        rendered: [],
+        renderSignature: '',
+        layoutRaf: 0,
+        menuSyncTimer: 0,
+        editor: null,
+        editingId: null,
+        editorAnchor: null,
+        handlersInstalled: false,
+    };
+
     function normalizeQuoteText(text) {
         return (text || '')
             .replace(/\r\n?/g, '\n')
@@ -2610,16 +2879,790 @@
         syncQueueSendButton();
     }
 
+    function cloneAnnotation(item) {
+        return {
+            id: item.id,
+            text: item.text,
+            note: item.note || '',
+            containerId: item.containerId || '',
+            turnIndex: Number.isInteger(item.turnIndex) ? item.turnIndex : -1,
+            bodyKind: item.bodyKind || 'model-response',
+            startOffset: Number.isInteger(item.startOffset) ? item.startOffset : -1,
+            endOffset: Number.isInteger(item.endOffset) ? item.endOffset : -1,
+            rawText: item.rawText || '',
+        };
+    }
+
+    function getCurrentAnnotations(create = false) {
+        const key = currentConversationKey();
+        let items = annotationState.byConv.get(key);
+        if (!items && create) {
+            items = [];
+            annotationState.byConv.set(key, items);
+        }
+        return items || [];
+    }
+
+    function setCurrentAnnotations(nextItems) {
+        const key = currentConversationKey();
+        if (nextItems && nextItems.length) {
+            annotationState.byConv.set(key, nextItems.map(item => {
+                const next = cloneAnnotation(item);
+                if (!next.id) next.id = annotationState.nextId++;
+                return next;
+            }));
+        } else {
+            annotationState.byConv.delete(key);
+        }
+        syncAnnotationLayer(true);
+    }
+
+    function takeCurrentAnnotations() {
+        const items = getCurrentAnnotations(false);
+        if (!items.length) return [];
+        const copy = items.map(cloneAnnotation);
+        items.length = 0;
+        closeAnnotationEditor();
+        syncAnnotationLayer(true);
+        return copy;
+    }
+
+    function restoreCurrentAnnotations(annotations, appendExisting = false) {
+        if (!annotations || !annotations.length) return;
+        const items = getCurrentAnnotations(true);
+        if (!appendExisting) items.length = 0;
+        for (const a of annotations) {
+            if (a && a.text && !items.some(existing => existing.id === a.id || (existing.text === a.text && existing.note === (a.note || '')))) {
+                const next = cloneAnnotation(a);
+                if (!next.id) next.id = annotationState.nextId++;
+                items.push(next);
+            }
+        }
+        syncAnnotationLayer(true);
+    }
+
+    function removeCurrentAnnotation(id) {
+        const items = getCurrentAnnotations(false);
+        const index = items.findIndex(item => item.id === id);
+        if (index >= 0) items.splice(index, 1);
+        if (annotationState.editingId === id) closeAnnotationEditor();
+        syncAnnotationLayer(true);
+        syncQueueSendButton();
+    }
+
+    function addCurrentAnnotation(anchor, note) {
+        if (!anchor || !anchor.text) return null;
+        const items = getCurrentAnnotations(true);
+        const item = {
+            id: annotationState.nextId++,
+            text: normalizeQuoteText(anchor.text),
+            note: normalizeQuoteText(note || ''),
+            containerId: anchor.containerId || '',
+            turnIndex: Number.isInteger(anchor.turnIndex) ? anchor.turnIndex : -1,
+            bodyKind: anchor.bodyKind || 'model-response',
+            startOffset: Number.isInteger(anchor.startOffset) ? anchor.startOffset : -1,
+            endOffset: Number.isInteger(anchor.endOffset) ? anchor.endOffset : -1,
+            rawText: anchor.rawText || '',
+        };
+        if (!item.text) return null;
+        items.push(item);
+        syncAnnotationLayer(true);
+        syncQueueSendButton();
+        return item;
+    }
+
     function formatQuotedBlock(text) {
         return text.split('\n').map(line => (line ? `> ${line}` : '>')).join('\n');
     }
 
-    function composePromptWithQuotes(userText, quotes) {
+    function formatAnnotationCodeFence(text) {
+        const runs = (text.match(/`+/g) || []).map(run => run.length);
+        const fence = '`'.repeat(Math.max(3, ...runs.map(len => len + 1)));
+        return `${fence}\n${text}\n${fence}`;
+    }
+
+    function formatAnnotationPromptBlock(annotation, index) {
+        const lines = [`## Selection ${index}`, formatAnnotationCodeFence(annotation.text)];
+        if (annotation.note) lines.push(`Annotation ${index}: ${annotation.note}`);
+        return lines.join('\n');
+    }
+
+    function composePromptWithQuotes(userText, quotes, annotations) {
         const cleanUser = normalizePromptText(userText);
-        if (!quotes || !quotes.length) return cleanUser;
-        const blocks = quotes.map(quote => formatQuotedBlock(quote.text));
-        if (cleanUser) blocks.push(cleanUser);
-        return blocks.join('\n\n');
+        const hasQuotes = !!(quotes && quotes.length);
+        const hasAnnotations = !!(annotations && annotations.length);
+        if (!hasQuotes && !hasAnnotations) return cleanUser;
+        const parts = [];
+        if (hasAnnotations) {
+            const blocks = annotations.map((annotation, index) => formatAnnotationPromptBlock(annotation, index + 1));
+            parts.push(`# Selected text:\n\n${blocks.join('\n\n')}`);
+        }
+        if (hasQuotes) {
+            const blocks = quotes.map(quote => formatQuotedBlock(quote.text));
+            parts.push(blocks.join('\n\n'));
+        }
+        if (cleanUser) {
+            parts.push(hasAnnotations ? `## My request:\n${cleanUser}` : cleanUser);
+        }
+        return parts.join('\n\n');
+    }
+
+    // ==================== Selection annotations (Comment mode) ====================
+    function isAnnotationExcludedElement(el) {
+        if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+        return !!el.closest(`script, style, [aria-hidden="true"], .cdk-visually-hidden, #${ANNOTATION_LAYER_ID}, #${ANNOTATION_EDITOR_ID}, highlight-to-ask-menu`);
+    }
+
+    function collectAnnotationTextEntries(root) {
+        const entries = [];
+        let total = 0;
+        if (!root) return { entries, text: '' };
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                const parent = node.parentElement;
+                if (!parent || isAnnotationExcludedElement(parent)) return NodeFilter.FILTER_REJECT;
+                if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+                return NodeFilter.FILTER_ACCEPT;
+            },
+        });
+        while (walker.nextNode()) {
+            const node = walker.currentNode;
+            const len = node.nodeValue.length;
+            if (!len) continue;
+            entries.push({ node, start: total, end: total + len });
+            total += len;
+        }
+        return { entries, text: entries.map(entry => entry.node.nodeValue).join('') };
+    }
+
+    function textOffsetForBoundary(root, boundaryNode, boundaryOffset) {
+        if (!root || !boundaryNode) return null;
+        let total = 0;
+        let result = null;
+        const walk = (node) => {
+            if (result !== null) return;
+            if (node.nodeType === Node.TEXT_NODE) {
+                if (node === boundaryNode) {
+                    result = total + Math.max(0, Math.min(boundaryOffset, node.nodeValue.length));
+                    return;
+                }
+                if (!isAnnotationExcludedElement(node.parentElement)) total += node.nodeValue.length;
+                return;
+            }
+            if (node.nodeType !== Node.ELEMENT_NODE) return;
+            if (isAnnotationExcludedElement(node)) return;
+            if (node === boundaryNode) {
+                const children = node.childNodes;
+                const limit = Math.min(boundaryOffset, children.length);
+                for (let i = 0; i < limit; i += 1) {
+                    walk(children[i]);
+                    if (result !== null) return;
+                }
+                if (result === null) result = total;
+                return;
+            }
+            for (const child of node.childNodes) {
+                walk(child);
+                if (result !== null) return;
+            }
+        };
+        walk(root);
+        return result;
+    }
+
+    function getModelResponseContainerForNode(node) {
+        if (!node) return null;
+        const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        if (!el || !el.closest) return null;
+        if (el.closest(`#${ANNOTATION_LAYER_ID}, #${ANNOTATION_EDITOR_ID}, highlight-to-ask-menu, input-area-v2`)) return null;
+        const container = el.closest('.conversation-container');
+        if (!container || !container.querySelector('model-response')) return null;
+        return container;
+    }
+
+    function getAnnotationTurnIndex(container) {
+        if (!container) return -1;
+        const containers = Array.from(document.querySelectorAll('.conversation-container'))
+            .filter(item => item.querySelector('model-response'));
+        return containers.indexOf(container);
+    }
+
+    function getAnnotationBodyRoot(container, bodyKind) {
+        if (!container) return null;
+        if (bodyKind === 'markdown') {
+            return container.querySelector('.markdown') || container.querySelector('model-response') || container;
+        }
+        return container.querySelector('model-response') || container.querySelector('.markdown') || container;
+    }
+
+    function captureAnnotationAnchorFromSelection() {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+        const range = sel.getRangeAt(0);
+        const container = getModelResponseContainerForNode(range.startContainer);
+        if (!container) return null;
+        if (getModelResponseContainerForNode(range.endContainer) !== container) return null;
+        const startEl = range.startContainer.nodeType === Node.ELEMENT_NODE
+            ? range.startContainer
+            : range.startContainer.parentElement;
+        const endEl = range.endContainer.nodeType === Node.ELEMENT_NODE
+            ? range.endContainer
+            : range.endContainer.parentElement;
+        const startMarkdown = startEl && startEl.closest ? startEl.closest('.markdown') : null;
+        const endMarkdown = endEl && endEl.closest ? endEl.closest('.markdown') : null;
+        let bodyKind = 'model-response';
+        let root = null;
+        if (startMarkdown && startMarkdown === endMarkdown && container.contains(startMarkdown)) {
+            bodyKind = 'markdown';
+            root = startMarkdown;
+        } else {
+            root = container.querySelector('model-response');
+        }
+        if (!root) return null;
+        const startOffset = textOffsetForBoundary(root, range.startContainer, range.startOffset);
+        const endOffset = textOffsetForBoundary(root, range.endContainer, range.endOffset);
+        const text = normalizeQuoteText(sel.toString());
+        if (!text || !Number.isInteger(startOffset) || !Number.isInteger(endOffset) || startOffset >= endOffset) return null;
+        const rect = range.getBoundingClientRect();
+        return {
+            text,
+            rawText: range.toString(),
+            containerId: container.id || '',
+            turnIndex: getAnnotationTurnIndex(container),
+            bodyKind,
+            startOffset,
+            endOffset,
+            rect: {
+                left: rect.left,
+                top: rect.top,
+                right: rect.right,
+                bottom: rect.bottom,
+                width: rect.width,
+                height: rect.height,
+            },
+        };
+    }
+
+    function offsetToTextNodePosition(entries, offset) {
+        if (!entries.length) return null;
+        let clamped = Math.max(0, offset);
+        for (const entry of entries) {
+            if (clamped <= entry.end) {
+                return { node: entry.node, offset: Math.max(0, Math.min(entry.node.nodeValue.length, clamped - entry.start)) };
+            }
+        }
+        const last = entries[entries.length - 1];
+        return { node: last.node, offset: last.node.nodeValue.length };
+    }
+
+    function findNormalizedTextRangePosition(text, needle) {
+        const cleanNeedle = normalizeQuoteText(needle).replace(/\s+/g, ' ');
+        if (!cleanNeedle) return null;
+        let collapsed = '';
+        const rawIndex = [];
+        for (let i = 0; i < text.length; i += 1) {
+            const ch = text[i];
+            if (/\s/.test(ch)) {
+                if (collapsed.endsWith(' ')) continue;
+                collapsed += ' ';
+                rawIndex.push(i);
+            } else {
+                collapsed += ch;
+                rawIndex.push(i);
+            }
+        }
+        const found = collapsed.indexOf(cleanNeedle);
+        if (found < 0) return null;
+        const start = rawIndex[found];
+        const end = rawIndex[found + cleanNeedle.length - 1] + 1;
+        return { start, end };
+    }
+
+    function findAnnotationRange(annotation) {
+        if (!annotation) return null;
+        const containers = Array.from(document.querySelectorAll('.conversation-container'))
+            .filter(item => item.querySelector('model-response'));
+        let container = annotation.containerId
+            ? containers.find(item => item.id === annotation.containerId)
+            : null;
+        if (!container && Number.isInteger(annotation.turnIndex) && containers[annotation.turnIndex]) {
+            container = containers[annotation.turnIndex];
+        }
+        if (!container) return null;
+        const root = getAnnotationBodyRoot(container, annotation.bodyKind);
+        if (!root) return null;
+        const { entries, text } = collectAnnotationTextEntries(root);
+        if (!entries.length) return null;
+        const targetText = normalizeQuoteText(annotation.text);
+        let start = annotation.startOffset;
+        let end = annotation.endOffset;
+        let matched = false;
+        if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= text.length && start < end) {
+            if (normalizeQuoteText(text.slice(start, end)) === targetText) matched = true;
+        }
+        if (!matched) {
+            const raw = annotation.rawText || annotation.text || '';
+            const rawIndex = raw ? text.indexOf(raw) : -1;
+            if (rawIndex >= 0) {
+                start = rawIndex;
+                end = rawIndex + raw.length;
+                matched = true;
+            }
+        }
+        if (!matched) {
+            const directIndex = targetText ? text.indexOf(targetText) : -1;
+            if (directIndex >= 0) {
+                start = directIndex;
+                end = directIndex + targetText.length;
+                matched = true;
+            }
+        }
+        if (!matched) {
+            const normalized = findNormalizedTextRangePosition(text, targetText);
+            if (normalized) {
+                start = normalized.start;
+                end = normalized.end;
+                matched = true;
+            }
+        }
+        if (!matched) return null;
+        const startPos = offsetToTextNodePosition(entries, start);
+        const endPos = offsetToTextNodePosition(entries, end);
+        if (!startPos || !endPos) return null;
+        try {
+            const range = document.createRange();
+            range.setStart(startPos.node, startPos.offset);
+            range.setEnd(endPos.node, endPos.offset);
+            return range;
+        } catch {
+            return null;
+        }
+    }
+
+    function findRangeForAnchor(anchor) {
+        if (!anchor) return null;
+        return findAnnotationRange({
+            text: anchor.text,
+            rawText: anchor.rawText || '',
+            containerId: anchor.containerId || '',
+            turnIndex: anchor.turnIndex,
+            bodyKind: anchor.bodyKind,
+            startOffset: anchor.startOffset,
+            endOffset: anchor.endOffset,
+        });
+    }
+
+    function removeAnnotationLayer() {
+        annotationState.rendered = [];
+        annotationState.renderSignature = '';
+        if (annotationState.layer) {
+            annotationState.layer.remove();
+            annotationState.layer = null;
+        }
+        if (annotationState.layoutRaf) {
+            cancelAnimationFrame(annotationState.layoutRaf);
+            annotationState.layoutRaf = 0;
+        }
+    }
+
+    function ensureAnnotationLayer() {
+        if (annotationState.layer && annotationState.layer.isConnected) return annotationState.layer;
+        const layer = document.createElement('div');
+        layer.id = ANNOTATION_LAYER_ID;
+        layer.setAttribute('aria-hidden', 'false');
+        document.body.appendChild(layer);
+        annotationState.layer = layer;
+        return layer;
+    }
+
+    function openAnnotationEditorForAnnotation(annotation) {
+        if (!annotation) return;
+        const range = findAnnotationRange(annotation);
+        let rect = null;
+        if (range) {
+            const r = range.getBoundingClientRect();
+            if (r && (r.width || r.height)) rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        }
+        openAnnotationEditor({ annotation, rect });
+    }
+
+    function closeAnnotationEditor() {
+        if (annotationState.editor) {
+            annotationState.editor.remove();
+            annotationState.editor = null;
+        }
+        annotationState.editingId = null;
+        annotationState.editorAnchor = null;
+    }
+
+    function positionAnnotationEditor() {
+        const editor = annotationState.editor;
+        if (!editor || !editor.isConnected) return;
+        let rect = annotationState.editorAnchor && annotationState.editorAnchor.rect;
+        const range = annotationState.editorAnchor ? findRangeForAnchor(annotationState.editorAnchor) : null;
+        if (range) {
+            const r = range.getBoundingClientRect();
+            if (r && (r.width || r.height)) rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+        }
+        if (!rect) {
+            rect = { left: 24, top: 120, right: 24, bottom: 120, width: 0, height: 0 };
+        }
+        const editorRect = editor.getBoundingClientRect();
+        const width = editorRect.width || 320;
+        const height = editorRect.height || 46;
+        const left = Math.max(12, Math.min(window.innerWidth - width - 12, rect.left));
+        let top = rect.bottom + 10;
+        if (top + height > window.innerHeight - 12) {
+            top = Math.max(12, rect.top - height - 10);
+        }
+        top = Math.max(12, Math.min(window.innerHeight - height - 12, top));
+        editor.style.left = `${Math.round(left)}px`;
+        editor.style.top = `${Math.round(top)}px`;
+    }
+
+    function autoResizeAnnotationInput(textarea) {
+        if (!textarea) return;
+        textarea.style.height = 'auto';
+        const next = Math.min(140, Math.max(28, textarea.scrollHeight || 28));
+        textarea.style.height = `${next}px`;
+    }
+
+    function saveAnnotationEditor() {
+        const editor = annotationState.editor;
+        if (!editor) return false;
+        const textarea = editor.querySelector('.gemini-annotation-input');
+        const note = normalizeQuoteText(textarea ? textarea.value : '');
+        if (annotationState.editingId) {
+            const existing = getCurrentAnnotations(false).find(item => item.id === annotationState.editingId);
+            if (existing) {
+                existing.note = note;
+            }
+            const id = annotationState.editingId;
+            closeAnnotationEditor();
+            syncAnnotationLayer(true);
+            syncQueueSendButton();
+            return id;
+        }
+        const anchor = annotationState.editorAnchor;
+        if (!anchor || !anchor.text) {
+            closeAnnotationEditor();
+            return false;
+        }
+        const item = addCurrentAnnotation(anchor, note);
+        closeAnnotationEditor();
+        try {
+            const sel = window.getSelection();
+            if (sel && sel.rangeCount) sel.removeAllRanges();
+        } catch {
+            /* ignore */
+        }
+        const composer = getComposerEditor();
+        if (composer) composer.focus({ preventScroll: true });
+        return item ? item.id : false;
+    }
+
+    function openAnnotationEditor({ annotation = null, anchor = null, rect = null } = {}) {
+        closeAnnotationEditor();
+        if (!document.body) return;
+        let anchorData = anchor;
+        let initialNote = '';
+        if (annotation) {
+            anchorData = cloneAnnotation(annotation);
+            initialNote = annotation.note || '';
+            annotationState.editingId = annotation.id;
+            if (!rect) {
+                const range = findAnnotationRange(annotation);
+                if (range) {
+                    const r = range.getBoundingClientRect();
+                    if (r && (r.width || r.height)) rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+                }
+            }
+        }
+        if (!anchorData) return;
+        if (!rect && anchorData.rect) rect = anchorData.rect;
+        if (!rect) {
+            const range = findRangeForAnchor(anchorData);
+            if (range) {
+                const r = range.getBoundingClientRect();
+                if (r && (r.width || r.height)) rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+            }
+        }
+        annotationState.editorAnchor = { ...anchorData, rect: rect || anchorData.rect || null };
+
+        const editor = document.createElement('div');
+        editor.id = ANNOTATION_EDITOR_ID;
+        editor.setAttribute('role', 'dialog');
+        editor.setAttribute('aria-label', annotationState.editingId ? '编辑批注' : '添加批注');
+
+        const textarea = document.createElement('textarea');
+        textarea.className = 'gemini-annotation-input';
+        textarea.rows = 1;
+        textarea.placeholder = '添加批注…';
+        textarea.value = initialNote;
+        textarea.setAttribute('aria-label', '批注内容');
+        editor.appendChild(textarea);
+
+        if (annotationState.editingId) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'gemini-annotation-delete';
+            delBtn.title = '删除批注';
+            delBtn.setAttribute('aria-label', '删除批注');
+            delBtn.appendChild(createSvgIcon('0 0 24 24', [
+                'M3 6h18',
+                'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2',
+                'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6',
+                'M10 11v6',
+                'M14 11v6',
+            ], 15));
+            delBtn.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const id = annotationState.editingId;
+                removeCurrentAnnotation(id);
+            });
+            editor.appendChild(delBtn);
+        }
+
+        const submitBtn = document.createElement('button');
+        submitBtn.type = 'button';
+        submitBtn.className = 'gemini-annotation-submit';
+        submitBtn.title = '保存批注（Enter）';
+        submitBtn.setAttribute('aria-label', '保存批注');
+        submitBtn.appendChild(createSvgIcon('0 0 24 24', [
+            'M9.55 17.6 4 12.05l1.4-1.4 4.15 4.15L18.6 5.7 20 7.1z',
+        ], 16));
+        submitBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            saveAnnotationEditor();
+        });
+        editor.appendChild(submitBtn);
+
+        textarea.addEventListener('input', () => autoResizeAnnotationInput(textarea));
+        textarea.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeAnnotationEditor();
+                return;
+            }
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                event.stopPropagation();
+                saveAnnotationEditor();
+            }
+        });
+
+        editor.addEventListener('pointerdown', (event) => event.stopPropagation());
+        editor.addEventListener('mousedown', (event) => event.stopPropagation());
+        editor.addEventListener('click', (event) => event.stopPropagation());
+
+        document.body.appendChild(editor);
+        annotationState.editor = editor;
+        autoResizeAnnotationInput(textarea);
+        positionAnnotationEditor();
+        requestAnimationFrame(() => {
+            if (annotationState.editor === editor) {
+                textarea.focus({ preventScroll: true });
+                try {
+                    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+                } catch {
+                    /* ignore */
+                }
+            }
+        });
+    }
+
+    function buildAnnotationLayerElements(annotations) {
+        const layer = ensureAnnotationLayer();
+        layer.textContent = '';
+        annotationState.rendered = annotations.map((annotation, index) => {
+            const item = { annotation, index: index + 1, highlights: [], badge: null, bubble: null };
+            const badge = document.createElement('button');
+            badge.type = 'button';
+            badge.className = 'gemini-annotation-badge';
+            badge.textContent = String(index + 1);
+            badge.title = annotation.note ? `批注 ${index + 1}：${annotation.note}` : `批注 ${index + 1}`;
+            badge.setAttribute('aria-label', `批注 ${index + 1}`);
+            badge.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            });
+            badge.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                openAnnotationEditor({ annotation, rect: item.lastRect || null });
+            });
+            layer.appendChild(badge);
+            item.badge = badge;
+
+            const bubble = document.createElement('button');
+            bubble.type = 'button';
+            bubble.className = 'gemini-annotation-bubble' + (annotation.note ? '' : ' is-empty');
+            bubble.textContent = annotation.note || '（无批注）';
+            bubble.title = annotation.note || '（无批注）';
+            bubble.setAttribute('aria-label', annotation.note ? `批注 ${index + 1}：${annotation.note}` : `批注 ${index + 1}`);
+            bubble.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+            });
+            bubble.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                openAnnotationEditor({ annotation, rect: item.lastRect || null });
+            });
+            layer.appendChild(bubble);
+            item.bubble = bubble;
+            return item;
+        });
+    }
+
+    function updateAnnotationPositions() {
+        for (const item of annotationState.rendered) {
+            const { annotation, badge, bubble } = item;
+            const range = findAnnotationRange(annotation);
+            let rects = [];
+            let union = null;
+            if (range) {
+                rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
+                const r = range.getBoundingClientRect();
+                if (r && (r.width || r.height)) union = r;
+            }
+            const visible = !!(union && (union.bottom >= -10 && union.top <= window.innerHeight + 10 && union.right >= -10 && union.left <= window.innerWidth + 10));
+            if (!visible) {
+                if (badge) badge.style.display = 'none';
+                if (bubble) bubble.style.display = 'none';
+                item.highlights.forEach(el => { el.style.display = 'none'; });
+                item.lastRect = null;
+                continue;
+            }
+            item.lastRect = { left: union.left, top: union.top, right: union.right, bottom: union.bottom, width: union.width, height: union.height };
+            while (item.highlights.length < rects.length) {
+                const highlight = document.createElement('div');
+                highlight.className = 'gemini-annotation-highlight';
+                annotationState.layer.insertBefore(highlight, annotationState.layer.firstChild);
+                item.highlights.push(highlight);
+            }
+            item.highlights.forEach((el, i) => {
+                const rect = rects[i];
+                if (!rect) {
+                    el.style.display = 'none';
+                    return;
+                }
+                el.style.display = 'block';
+                el.style.left = `${Math.round(rect.left)}px`;
+                el.style.top = `${Math.round(rect.top)}px`;
+                el.style.width = `${Math.round(rect.width)}px`;
+                el.style.height = `${Math.round(rect.height)}px`;
+            });
+            const edgeX = Math.min(window.innerWidth - 10, Math.max(10, union.right + 6));
+            const badgeW = 30;
+            const badgeH = 30;
+            const badgeLeft = Math.max(8, Math.min(window.innerWidth - badgeW - 8, edgeX));
+            const badgeTop = Math.max(8, Math.min(window.innerHeight - badgeH - 8, union.top - 2));
+            if (badge) {
+                badge.style.display = 'inline-flex';
+                badge.style.left = `${Math.round(badgeLeft)}px`;
+                badge.style.top = `${Math.round(badgeTop)}px`;
+            }
+            if (bubble) {
+                if (!annotation.note) {
+                    bubble.style.display = 'none';
+                    continue;
+                }
+                bubble.style.display = 'inline-block';
+                const bubbleRect = bubble.getBoundingClientRect();
+                const bubbleW = bubbleRect.width || Math.min(320, (annotation.note || '（无批注）').length * 14 + 32);
+                const bubbleH = bubbleRect.height || 40;
+                let bubbleLeft = Math.min(window.innerWidth - bubbleW - 10, Math.max(10, edgeX - bubbleW));
+                let bubbleTop = badgeTop - bubbleH - 8;
+                if (bubbleTop < 8) bubbleTop = Math.min(window.innerHeight - bubbleH - 8, badgeTop + badgeH + 8);
+                bubble.style.left = `${Math.round(bubbleLeft)}px`;
+                bubble.style.top = `${Math.round(bubbleTop)}px`;
+            }
+        }
+    }
+
+    function syncAnnotationLayer(forceRebuild = false) {
+        if (!quoteState.enabled) {
+            removeAnnotationLayer();
+            closeAnnotationEditor();
+            return;
+        }
+        const annotations = getCurrentAnnotations(false);
+        if (!annotations.length) {
+            removeAnnotationLayer();
+            if (annotationState.editingId) closeAnnotationEditor();
+            return;
+        }
+        const signature = JSON.stringify([
+            currentConversationKey(),
+            annotations.map(a => [a.id, a.text, a.note, a.containerId, a.turnIndex, a.bodyKind, a.startOffset, a.endOffset]),
+        ]);
+        if (forceRebuild || signature !== annotationState.renderSignature || !annotationState.rendered.length) {
+            annotationState.renderSignature = signature;
+            buildAnnotationLayerElements(annotations);
+        }
+        updateAnnotationPositions();
+        if (annotationState.editor) positionAnnotationEditor();
+    }
+
+    function scheduleAnnotationLayout() {
+        if (annotationState.layoutRaf) return;
+        annotationState.layoutRaf = requestAnimationFrame(() => {
+            annotationState.layoutRaf = 0;
+            syncAnnotationLayer(false);
+        });
+    }
+
+    function ensureAnnotationMenuTrigger() {
+        if (!quoteState.enabled) return;
+        const menus = document.querySelectorAll('highlight-to-ask-menu');
+        menus.forEach((menu) => {
+            if (menu.querySelector(`.${ANNOTATION_TRIGGER_CLASS}`)) return;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = ANNOTATION_TRIGGER_CLASS;
+            btn.title = '为所选文本添加批注';
+            btn.setAttribute('aria-label', '为所选文本添加批注');
+            btn.appendChild(createSvgIcon('0 0 16 16', QUOTE_ICON_PATHS, 16));
+            const label = document.createElement('span');
+            label.textContent = '批注';
+            btn.appendChild(label);
+            btn.addEventListener('pointerdown', (event) => {
+                event.preventDefault();
+                captureAnnotationAnchorFromCurrentSelection();
+            });
+            menu.appendChild(btn);
+            menu.classList.add('gemini-has-annotation-trigger');
+            const pane = menu.closest('.cdk-overlay-pane');
+            if (pane) {
+                pane.style.display = 'flex';
+                pane.style.alignItems = 'center';
+            }
+        });
+    }
+
+    function scheduleAnnotationMenuSync() {
+        if (annotationState.menuSyncTimer) return;
+        annotationState.menuSyncTimer = setTimeout(() => {
+            annotationState.menuSyncTimer = 0;
+            ensureAnnotationMenuTrigger();
+        }, 30);
+    }
+
+    function captureAnnotationAnchorFromCurrentSelection() {
+        const anchor = captureAnnotationAnchorFromSelection();
+        if (anchor) {
+            annotationState.lastAnchor = anchor;
+            annotationState.lastAnchorAt = performance.now();
+        }
+        return anchor;
+    }
+
+    function closeAnnotationTriggerMenus() {
+        document.querySelectorAll(`.${ANNOTATION_TRIGGER_CLASS}`).forEach(btn => btn.remove());
     }
 
     async function copyTextToClipboard(text) {
@@ -2899,7 +3942,14 @@
         if (quoteState.href === location.href) return;
         quoteState.href = location.href;
         closeQuotePreview();
+        closeAnnotationEditor();
+        if (annotationState.href !== location.href) {
+            annotationState.href = location.href;
+            annotationState.lastAnchor = null;
+            annotationState.lastAnchorAt = 0;
+        }
         renderQuoteTray();
+        syncAnnotationLayer(true);
     }
 
     function readHighlightMenuSelectedText(menuEl) {
@@ -2937,21 +3987,24 @@
     function shouldSendComposedQuotes() {
         if (!quoteState.enabled || quoteState.sendingComposed) return false;
         const editor = getComposerEditor();
-        if (!editor || !getComposerText(editor) || composerHasAttachments(editor)) return false;
-        return getCurrentQuotes(false).length > 0;
+        if (!editor || composerHasAttachments(editor)) return false;
+        return getCurrentQuotes(false).length > 0 || getCurrentAnnotations(false).length > 0;
     }
 
     function sendComposedQuotesDraft() {
         const editor = getComposerEditor();
-        const text = getComposerText(editor);
-        if (!editor || !text || composerHasAttachments(editor)) return false;
+        const text = getComposerText(editor) || '';
+        if (!editor || composerHasAttachments(editor)) return false;
+        if (!getCurrentQuotes(false).length && !getCurrentAnnotations(false).length) return false;
         const quotes = takeCurrentQuotes();
-        if (!quotes.length) return false;
+        const annotations = takeCurrentAnnotations();
+        if (!quotes.length && !annotations.length) return false;
 
-        const composed = composePromptWithQuotes(text, quotes);
+        const composed = composePromptWithQuotes(text, quotes, annotations);
         const startHref = location.href;
         quoteState.sendingComposed = true;
         renderQuoteTray();
+        syncAnnotationLayer(true);
         notePotentialUserSend(true);
         if (readingState.enabled) armReadingSendDetection();
 
@@ -2965,6 +4018,7 @@
                     }
                 }
                 restoreCurrentQuotes(quotes, true);
+                restoreCurrentAnnotations(annotations, true);
                 renderQuoteTray();
             })
             .finally(() => {
@@ -2980,25 +4034,68 @@
         const anchorNode = sel.anchorNode;
         const anchorEl = anchorNode && (anchorNode.nodeType === Node.ELEMENT_NODE ? anchorNode : anchorNode.parentElement);
         if (!anchorEl) return;
-        if (anchorEl.closest(`input-area-v2, #${QUEUE_HOST_ID}, #${QUOTE_TRAY_ID}, #${QUOTE_PREVIEW_ID}`)) return;
+        if (anchorEl.closest(`input-area-v2, #${QUEUE_HOST_ID}, #${QUOTE_TRAY_ID}, #${QUOTE_PREVIEW_ID}, #${ANNOTATION_LAYER_ID}, #${ANNOTATION_EDITOR_ID}`)) return;
         const text = normalizeQuoteText(sel.toString());
         if (text) {
             quoteState.lastSelectionText = text;
             quoteState.lastSelectionAt = performance.now();
         }
+        captureAnnotationAnchorFromCurrentSelection();
+        if (document.querySelector('highlight-to-ask-menu')) scheduleAnnotationMenuSync();
     }
 
     function installMultiQuoteHandlers() {
         if (quoteState.handlersInstalled) return;
         quoteState.handlersInstalled = true;
 
-        document.addEventListener('selectionchange', capturePageSelectionText, { passive: true });
-        document.addEventListener('mouseup', capturePageSelectionText, { passive: true });
+        document.addEventListener('selectionchange', () => {
+            capturePageSelectionText();
+            scheduleAnnotationMenuSync();
+        }, { passive: true });
+        document.addEventListener('mouseup', () => {
+            capturePageSelectionText();
+            scheduleAnnotationMenuSync();
+        }, { passive: true });
+        document.addEventListener('scroll', () => {
+            if (annotationState.rendered.length || annotationState.editor) scheduleAnnotationLayout();
+        }, { capture: true, passive: true });
+        window.addEventListener('resize', () => {
+            if (annotationState.rendered.length || annotationState.editor) scheduleAnnotationLayout();
+        }, { passive: true });
+
+        document.addEventListener('pointerdown', (event) => {
+            const target = event.target;
+            if (target && target.closest && target.closest(`.${ANNOTATION_TRIGGER_CLASS}`)) {
+                captureAnnotationAnchorFromCurrentSelection();
+            }
+            if (annotationState.editor) {
+                if (!target || !target.closest || !target.closest(`#${ANNOTATION_EDITOR_ID}, #${ANNOTATION_LAYER_ID}`)) {
+                    closeAnnotationEditor();
+                }
+            }
+            if (!quoteState.previewEl) return;
+            if (target && target.closest && target.closest(`#${QUOTE_PREVIEW_ID}, [${QUOTE_CARD_ATTR}]`)) return;
+            closeQuotePreview();
+        }, true);
 
         document.addEventListener('click', (event) => {
             if (!quoteState.enabled) return;
             const target = event.target;
             if (!target || !target.closest) return;
+            const annotationTrigger = target.closest(`.${ANNOTATION_TRIGGER_CLASS}`);
+            if (annotationTrigger) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                event.stopPropagation();
+                const recentAnchor = annotationState.lastAnchor && performance.now() - annotationState.lastAnchorAt < 10000
+                    ? annotationState.lastAnchor
+                    : null;
+                const anchor = recentAnchor || captureAnnotationAnchorFromSelection();
+                closeNativeHighlightMenu();
+                if (!anchor) return;
+                setTimeout(() => openAnnotationEditor({ anchor }), 0);
+                return;
+            }
             const menu = target.closest('highlight-to-ask-menu');
             if (!menu) return;
             const button = target.closest('button, gem-button, .ask-gemini-button');
@@ -3020,14 +4117,10 @@
             if (editor) editor.focus({ preventScroll: true });
         }, true);
 
-        document.addEventListener('pointerdown', (event) => {
-            if (!quoteState.previewEl) return;
-            const target = event.target;
-            if (target && target.closest && target.closest(`#${QUOTE_PREVIEW_ID}, [${QUOTE_CARD_ATTR}]`)) return;
-            closeQuotePreview();
-        }, true);
-
         document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && annotationState.editor) {
+                closeAnnotationEditor();
+            }
             if (event.key === 'Escape' && quoteState.previewEl) {
                 closeQuotePreview();
             }
@@ -3035,16 +4128,20 @@
     }
 
     function applyMultiQuoteState() {
-        ensureStyle('gemini-multi-quote-style', quoteState.enabled ? QUOTE_STYLES : '');
+        ensureStyle('gemini-multi-quote-style', quoteState.enabled ? QUOTE_STYLES + ANNOTATION_STYLES : '');
         if (!quoteState.enabled) {
             removeQuoteTray();
+            removeAnnotationLayer();
+            closeAnnotationEditor();
+            closeAnnotationTriggerMenus();
         } else {
             renderQuoteTray();
+            syncAnnotationLayer(true);
         }
     }
 
     function setupMultiQuoteToggle() {
-        registerMenu(`多段划线引用：${quoteState.enabled ? '开' : '关'}`, () => {
+        registerMenu(`划线引用 / 批注：${quoteState.enabled ? '开' : '关'}`, () => {
             quoteState.enabled = !quoteState.enabled;
             writePref(MULTI_QUOTE_STORAGE_KEY, quoteState.enabled);
             applyMultiQuoteState();
@@ -3097,8 +4194,10 @@
 
     function installSendDetection() {
         document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-            if (!isEditableTarget(event.target)) return;
+            if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.defaultPrevented || event.keyCode === 229) return;
+            const editor = getComposerEditor();
+            if (!isComposerEditorTarget(event.target, editor)) return;
+            if (isComposerPopupOpen(editor)) return;
             const plainEnter = !event.ctrlKey && !event.metaKey && !event.altKey;
             const steerEnter = (event.ctrlKey || event.metaKey) && !event.altKey;
             if (steerEnter && event.isTrusted && shouldSteerComposerInput() && steerComposerDraft()) {
@@ -3150,7 +4249,7 @@
         }, true);
 
         const onEditorChange = (event) => {
-            if (!queueState.enabled || !isEditableTarget(event.target)) return;
+            if (!queueState.enabled || !isComposerEditorTarget(event.target)) return;
             syncQueueSendButton();
         };
         document.addEventListener('input', onEditorChange, true);
@@ -5000,6 +6099,7 @@
             return false;
         }
         if (modelPrefState.panelOpen) return false;
+        if (isComposerPopupOpen()) return false;
         if (document.querySelector('.cdk-overlay-pane [role="menu"], .cdk-overlay-pane [role="dialog"], .cdk-overlay-pane [role="listbox"], .cdk-overlay-pane compact-periodic-picker, mat-dialog-container')) {
             return false;
         }
@@ -5169,6 +6269,16 @@
             if (quoteState.enabled && getCurrentQuotes(false).length) {
                 renderQuoteTray();
             }
+            const annotationMenuAdded = mutations.some((mutation) => {
+                if (mutation.type !== 'childList') return false;
+                for (const node of mutation.addedNodes) {
+                    if (!node || node.nodeType !== Node.ELEMENT_NODE) continue;
+                    if (node.matches && node.matches('highlight-to-ask-menu')) return true;
+                    if (node.querySelector && node.querySelector('highlight-to-ask-menu')) return true;
+                }
+                return false;
+            });
+            if (annotationMenuAdded && quoteState.enabled) scheduleAnnotationMenuSync();
             const touchesResponse = mutations.some((mutation) => {
                 const target = mutation.target;
                 const el = target && (target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement);

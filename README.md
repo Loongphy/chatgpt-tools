@@ -19,30 +19,41 @@
 
 ### Gemini 增强 [gemini.user.js](./gemini.user.js)
 
-- **功能描述**: Gemini 性能优化（去极光模糊/动画/backdrop-filter）、squircle 输入框、宽屏布局、右侧会话提问 ToC（刻度悬停展开、点击跳转）、发送后新消息阅读起点控制（先把新一轮提问定位到视口顶部，内容填满视口后再贴底追随），以及多条消息自动排队：回复生成中输入并发送的消息会进入队列，当前回复结束后按顺序自动发送；生成中按 Ctrl+Enter 或点击排队消息右侧箭头会停止当前回复并立即发送该消息。模型/推理选择直接通过页面内置 Angular `bard-mode-switcher` / `bardModeService` 控制，不再自动弹出或闪烁原生选择器面板；支持 `Tab` / `Shift+Tab` 循环切换当前账号可用模型（自动跳过无权限/锁定项并保留原有推理等级，底部弹出简短提示，且不写入持久化偏好）。新对话页右下角入口或油猴菜单可打开「模型/推理固定」面板，支持全局固定、仅新对话与仅修正推理等级（默认仅修正推理等级并选中最高推理），手动改原生选择器或用 `Tab` 切换只在当前会话临时覆盖，解决推理等级切换对话后回落 Low 的问题。各项均可在油猴菜单开关，ToC、阅读起点与消息排队默认开启，Tab 切换模型默认关闭。
+- **功能描述**: Gemini 性能优化（去极光模糊/动画/backdrop-filter）、squircle 输入框、宽屏布局、右侧会话提问 ToC（刻度悬停展开、点击跳转）、发送后新消息阅读起点控制（先把新一轮提问定位到视口顶部，内容填满视口后再贴底追随），以及划词引用/批注两种模式：划词菜单除保留传统「Ask Gemini」多段引用卡片外，新增「批注」按钮，点击后在选区旁弹出批注输入框，保存后在原文上生成高亮、蓝色编号徽标与批注气泡（可点击徽标/气泡编辑或删除）；发送时按编号将原文放进 code fence、批注作为其下方说明配对附带，支持与主输入框请求及传统引用混合发送。以及多条消息自动排队：回复生成中输入并发送的消息会进入队列，当前回复结束后按顺序自动发送；生成中按 Ctrl+Enter 或点击排队消息右侧箭头会停止当前回复并立即发送该消息。模型/推理选择直接通过页面内置 Angular `bard-mode-switcher` / `bardModeService` 控制，不再自动弹出或闪烁原生选择器面板；支持 `Tab` / `Shift+Tab` 循环切换当前账号可用模型（自动跳过无权限/锁定项并保留原有推理等级，底部弹出简短提示，且不写入持久化偏好）。新对话页右下角入口或油猴菜单可打开「模型/推理固定」面板，支持全局固定、仅新对话与仅修正推理等级（默认仅修正推理等级并选中最高推理），手动改原生选择器或用 `Tab` 切换只在当前会话临时覆盖，解决推理等级切换对话后回落 Low 的问题。各项均可在油猴菜单开关，ToC、阅读起点与消息排队默认开启，Tab 切换模型默认关闭。
 
-### 新标签页打开 [chatgpt-open-in-new-tab.user.js](./chatgpt-open-in-new-tab.user.js)
+### 新标签页打开（已废弃） [chatgpt-open-in-new-tab.user.js](./chatgpt-open-in-new-tab.user.js)
 
-- **功能描述**: 为 ChatGPT 侧边栏会话右键菜单顶部注入“在新标签页打开”（菜单文案跟随菜单自身语言，英文界面显示 Open in new tab），同时把侧边栏 “New chat” 按钮转换为真实链接 `<a href="/">`，右键可直接使用浏览器原生菜单（新标签页/新窗口中打开、复制链接等），普通左键仍走 ChatGPT 自身路由。另外，在首页出现 Chat/Work 模式切换器时，每次新建对话都会默认切到 **Chat**（ChatGPT 会按服务端推荐把新对话恢复成 Work）。
+- **状态**：**已废弃（2026-12-17）**，无需安装。脚本已改为 no-op，以下内容仅作历史记录保留。
+- **废弃原因**：实测当前前端侧栏 “New chat” 已是原生 `<a href="/">`（展开/折叠两种状态均在位），标题栏也没有可 linkify 的 “New chat” 按钮；首页 `div[class*="home-mode-toggle"]` 挂载点数量为 0，Chat/Work 默认修正同样失效。两个功能都已是死代码。
+
+**以下为已失效的历史说明**：
+
+- **功能描述**: 为 ChatGPT 侧边栏会话右键菜单顶部注入"在新标签页打开"(菜单文案跟随菜单自身语言,英文界面显示 Open in new tab),同时把侧边栏 "New chat" 按钮转换为真实链接 `<a href="/">`,右键可直接使用浏览器原生菜单(新标签页/新窗口中打开、复制链接等),普通左键仍走 ChatGPT 自身路由。另外,在首页出现 Chat/Work 模式切换器时,每次新建对话都会默认切到 **Chat**(ChatGPT 会按服务端推荐把新对话恢复成 Work)。
 
 <img width="885" height="507" alt="PixPin_2026-09-26_18-47-54" src="https://github.com/user-attachments/assets/3e6211f4-8b68-4cf9-b8d9-8b34675ebc61" />
 
 <img width="827" height="225" alt="PixPin_2026-09-26_18-53-39" src="https://github.com/user-attachments/assets/55a328c7-f7b5-435a-8eb6-a3a3bf1b2378" />
 
-### 精简侧边栏 [chatgpt-simple-sidebar.user.js](./chatgpt-simple-sidebar.user.js)
+### 精简侧边栏（已废弃） [chatgpt-simple-sidebar.user.js](./chatgpt-simple-sidebar.user.js)
 
-- **功能描述**: 通过注入 ChatGPT 内部 Statsig 客户端的 `overrideAdapter`（`LocalOverride`）移除付费版多栏导航栏（左侧 52px 图标轨），恢复简洁直观的免费版单栏侧边栏布局，无 SSR 水合闪烁且不受后台 Statsig 实时刷新影响：
+- **状态**：**已废弃（2026-12-17）**，无需安装。脚本已改为 no-op，以下内容仅作历史记录保留。
+- **废弃原因**：ChatGPT 新 build（`470b6f93`）已原生提供干净单栏侧栏——核心 gate `3085093835` 服务端原生即为 false 且前端 JS 0 引用；CSS 挂载属性 `data-app-shell-feature-navigation` 与 `--app-shell-navigation-rail-width` 在服务端 HTML/DOM 中均不存在；layer `3651873258` 的 `promote_codex` / `web_sidebar_more_menu` / `tinybar_recents_menu` / `pinned_library` 4 个参数 0 引用，unshift 钩子对应路径已被 `window.__codexSidebarLayout` 机制取代。详见 `chatgpt-web-watch` 的 `notes/sidebar-userscript-audit-2026-12-17.md`。
+
+**以下为已失效的历史说明**：
+
+- **功能描述**: 通过注入 ChatGPT 内部 Statsig 客户端的 `overrideAdapter`(`LocalOverride`)移除付费版多栏导航栏(左侧 52px 图标轨),恢复简洁直观的免费版单栏侧边栏布局,无 SSR 水合闪烁且不受后台 Statsig 实时刷新影响:
   - 保留新对话页顶部的 **Chat / Work** 模式切换器，可正常切到 Work 模式使用对应模型；
   - 将 **Dot**（`builtin:orbit`）保留在侧边栏上半部分，与 **New chat / 新聊天**、**Images / 图像**、**Tasks / 任务**、**Library / 资料库**、**Plugins / 插件**、**Explore / 探索** 一同展示；
   - 恢复免费版风格的底部个人资料栏，并隐藏付费工作区底部的 “Invite team members” 邀请按钮；
   - 采用 `12px` 粗体分组标题与折叠/展开动态组间距，并将分组列表行高微调至 `32px`，兼顾紧凑与层级区分度。
 
-### Work 模式额度 [chatgpt-work-usage.user.js](./chatgpt-work-usage.user.js)
+### ChatGPT 额度显示 [chatgpt-usage.user.js](./chatgpt-usage.user.js)
 
-- **功能描述**: 在 **Work** 模式输入框工具栏的 **+** 按钮右侧常驻显示 Codex 的 `5h` 与 `weekly` 额度，格式与 Codex status line 一致，并带行内重置时间：`5h 98% left (10:34 PM) · weekly 95% left (Dec 18)`。重置时间固定按**北京时间（UTC+8）**显示，不跟随系统时区。Chat 模式不消耗该额度，因此切到 Chat 时自动隐藏；切换到 Work 或打开 Work 会话时自动出现。
-- **布局方式**: 额度以**胶囊浮层**绝对定位在 `+` 按钮右侧，不插入工具栏的 flex/grid 流，因此不会挤动工具栏布局；随窗口缩放、侧边栏收放实时重新测量。可用宽度不够时按「带 left → 去掉 left → 只留百分比」逐级缩短文案，再不够则省略号截断（悬停可看全文）。当该位置被其他控件占用（极窄窗口）时，胶囊会**叠加在相邻控件之上**，通过不透明底色 + 背景模糊 + 阴影 + 更高 `z-index` 保证数字始终清晰可读。无法识别工具栏的构建则回退到输入框上方的原始展示。
-- **数据来源**: 与 `设置 → 使用情况` 页面相同的 `/backend-api/wham/usage` 接口（通过当前登录会话读取，不落盘 token / 邮箱）。
-- **交互**: 悬停显示完整的重置日期与相对剩余时间（均为北京时间）；点击立即刷新。每 2 分钟缓存、约每 3 分钟自动刷新，并在 Work 模式发送消息后自动更新。额度低于 20% / 5% 时数字分别变琥珀色 / 红色。
+- **功能描述**: 在 ChatGPT 输入框（composer）底缘和模型选择器（model picker）下拉菜单中显示 `5h` 与 `weekly` 额度信息。重置时间固定按**北京时间（UTC+8）**显示。
+- **展示方式**:
+  - **Composer 底缘光条**：从中心刻度向两侧延伸的双翼细线（左 `5h`、右 `7d`），按剩余比例四档着色（`≥60%` 翡翠绿、`30%–59%` 晴空蓝、`15%–29%` 琥珀金、`<15%` 珊瑚红）；悬停弹出百分比读数，点击立即刷新。
+  - **Model Picker 面板**：展开模型下拉菜单时附带完整 `Usage` 卡片，展示 `5h` / `Weekly` 剩余百分比、进度条、重置时间与倒计时，以及手动刷新按钮；额度低于 `30%` 时模型按钮角落显示微弱提示点。
+- **数据来源**: 与 `设置 → 使用情况` 页面相同的 `/backend-api/wham/usage` 接口（通过当前登录会话读取，不落盘 token / 邮箱），自动缓存并在发送消息后刷新。
 
 ### 聊天导航 [chat-navigation.js](./chat-navigation.js)
 
@@ -110,16 +121,21 @@
 <img width="1492" height="508" alt="PixPin_2026-09-21_17-51-48" src="https://github.com/user-attachments/assets/6a9b7dcb-5181-4955-8e06-247a105a4b9f" />
 
 
-### 默认模型 / 推理等级 [chatgpt-model-selection.user.js](./chatgpt-model-selection.user.js)
+### 默认模型 / 推理等级（已废弃） [chatgpt-model-selection.user.js](./chatgpt-model-selection.user.js)
 
-- **功能描述**：适配 ChatGPT 新版推理滑块选择器（`model_picker_version: 2`），解决服务端策略未指定推理等级时新对话默认回落 `Instant` 的问题：
+- **状态**：**已废弃（2026-12-17）**，无需安装。脚本已改为 no-op，以下内容仅作历史记录保留。
+- **废弃原因**：实测原生 `GET /backend-api/models`（含 `merged=true`）只返回两个版本——`6` 仅有 `instant` 一个 preset，`auto` 没有 preset，且不再下发 `workspace_model_policy`。脚本默认目标 `extended`/High 已不存在，`pickAutoHighPreset` 只能回落到唯一的 instant，反而把 `default_model_slug` 强制成 `gpt-6`、`thinking_effort` 置 null（Instant），覆盖页面原生已达成的 auto / Medium 默认。
+
+**以下为已失效的历史说明**：
+
+- **功能描述**:适配 ChatGPT 新版推理滑块选择器(`model_picker_version: 2`),解决服务端策略未指定推理等级时新对话默认回落 `Instant` 的问题:
   - 仅作用于 **Chat 模式**（不影响 Work 模式的 `/backend-api/tpp/models/`），也不改写 `/backend-api/f/conversation` 请求体；
   - 仅在 `/backend-api/models` 下发的 `workspace_model_policy.selection.thinking_effort == null` 时介入，注入所选 preset 并同步新对话的 `/backend-api/conversation/init`，默认保持网页端默认模型、默认推理档位为 `High`（若当前账号或版本无 `High`，自动降级到更低档中可用的最高推理等级）；
   - 保留单次对话手动拖动原生滑块临时切换模型/档位的能力；油猴菜单设置弹窗直接使用 ChatGPT 内置 CSS token 构建，自动适配深浅色模式并按当前账号下发动态加载所有可用模型与推理等级。
 
 ### Microsoft 365 Copilot 默认模型 [m365-copilot.user.js](./m365-copilot.user.js)
 
-- **功能描述**：在 `copilot.com` 和 `copilot.cloud.microsoft` 中自动将模型选择器设为 **GPT-6.2 Sol**（`Gpt_62_Sol_Reasoning`）；通过直接写入页面内置 Rspack/Zustand 模型选择 store 的 `currentModel`，并在 SignalR WebSocket 发送层改写 `tone` 字段兜底；当前账号不可用 `GPT-6.2 Sol` 时自动回退到 `Reasoning`（深度思考）。
+- **功能描述**：在 `copilot.com` 和 `copilot.cloud.microsoft` 中自动将模型选择器设为 **GPT-6.2 Sol**（`Gpt_62_Sol_Reasoning`）；当前账号不可用时自动回退到 `Reasoning`（深度思考）。
 
 ### 会话预热（已删除，2026-12）
 
