@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Token Speed
 // @namespace    https://loongphy.com
-// @version      0.3.0
+// @version      0.4.8
 // @description  Shows live token generation speed (with first-token latency) and per-reply stats (model, input/output tokens, TTFT, TPS, duration), plus a cumulative per-conversation token counter; full breakdowns open on hover.
 // @author       Loongphy
 // @match        https://chatgpt.com/*
