@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         ChatGPT Token Speed
 // @namespace    https://loongphy.com
-// @version      0.2.0
-// @description  Shows live token generation speed and displays actual model slug, reply tokens, TPS, and duration at the end of each ChatGPT reply.
+// @version      0.3.0
+// @description  Shows live token generation speed (with first-token latency) and per-reply stats (model, input/output tokens, TTFT, TPS, duration), plus a cumulative per-conversation token counter; full breakdowns open on hover.
 // @author       Loongphy
 // @match        https://chatgpt.com/*
 // @match        https://chat.openai.com/*
@@ -38,6 +38,10 @@
     const FOOTER_ATTR = 'data-token-speed-footer';
     const CACHE_KEY = 'cgpt-token-speed:stats:v1';
     const CACHE_MAX = 400;
+    const USER_TOK_KEY = 'cgpt-token-speed:user-tok:v1';
+    const USER_TOK_MAX = 600;
+    const TOTALS_KEY = 'cgpt-token-speed:conv-totals:v1';
+    const TOTALS_MAX = 200;
 
     const SAMPLE_MS = 150;   // sampling cadence for token counting
     const WINDOW_MS = 1500;  // rolling window for the live tok/s figure
@@ -66,7 +70,8 @@
     })();
 
     // Fallback estimate: CJK ideographs/kana/hangul ≈ 1.5 chars per token
-    // under o200k; everything else ≈ 4 chars/token.
+    // under o200k; everything else ≈ 4.8 chars/token (measured English prose
+    // averages ≈5.0 chars/token on o200k; 4.0 overestimated by ~26%).
     function estTokens(s) {
         if (!s) return 0;
         let cjk = 0;
@@ -76,7 +81,7 @@
                 (c >= 0x3040 && c <= 0x30ff) || (c >= 0xac00 && c <= 0xd7af) ||
                 (c >= 0x3000 && c <= 0x303f) || (c >= 0xff00 && c <= 0xffef)) cjk++;
         }
-        return cjk / 1.5 + (s.length - cjk) / 4;
+        return cjk / 1.5 + (s.length - cjk) / 4.8;
     }
 
     let lastEncodeMs = 0, nextEncodeAt = 0;
@@ -112,7 +117,35 @@
 
     const fmtRate = n => n >= 100 ? String(Math.round(n)) : n.toFixed(1);
     const fmtDur = s => s >= 100 ? `${Math.round(s)}s` : `${s.toFixed(1)}s`;
-    const fmtTok = n => String(Math.round(n));
+    // Compact token counts with 1000-based K/M/B units (max B), matching
+    // pi-mono's footer formatter (one decimal below 10 units, rounded above).
+    function fmtTok(n) {
+        if (!Number.isFinite(n)) return '0';
+        const neg = n < 0;
+        const v = Math.abs(Math.round(n));
+        if (v < 1000) return (neg ? '-' : '') + String(v);
+        const units = [['K', 1e3], ['M', 1e6], ['B', 1e9]];
+        for (let i = 0; i < units.length; i++) {
+            const [suffix, base] = units[i];
+            const next = base * 1000;
+            if (v < next || i === units.length - 1) {
+                const x = v / base;
+                let out = x < 10
+                    ? x.toFixed(1).replace(/\.0$/, '')
+                    : String(Math.round(x));
+                if (i < units.length - 1 && Number(out) >= 1000) {
+                    const [nextSuffix, nextBase] = units[i + 1];
+                    const nx = v / nextBase;
+                    out = nx < 10
+                        ? nx.toFixed(1).replace(/\.0$/, '')
+                        : String(Math.round(nx));
+                    return (neg ? '-' : '') + out + nextSuffix;
+                }
+                return (neg ? '-' : '') + out + suffix;
+            }
+        }
+        return (neg ? '-' : '') + String(v);
+    }
 
     function formatModelLabel(rec) {
         if (!rec) return '';
@@ -129,34 +162,78 @@
     const statsByTurn = new Map();    // userMsgId (data-turn-key) -> live record
     const historyByMsg = new Map();   // msgId -> history metadata from conversation API
     const historyByTurn = new Map();  // userMsgId -> history metadata
+    const userTokByMsg = new Map();   // userMsgId -> { tok, exact } (client-counted)
     const convDefaultModel = new Map(); // convId -> default_model_slug
     const domTokCache = new WeakMap(); // turnEl -> { len, tok, exact }
+
+    // ================= Per-conversation cumulative totals =================
+    // convId -> { out, outExact, inTok, turns:Set<assistantMsgId>, models:Map(slug->tok), ts }
+    // Output tokens accumulate across model switches: counts are o200k text
+    // tokens (the site's own tokenizer) and thus model-independent; per-model
+    // breakdown is kept alongside for the hover tooltip.
+    const convTotals = new Map();
 
     let persistTimer = 0;
     function loadCache() {
         try {
             const raw = localStorage.getItem(CACHE_KEY);
-            if (!raw) return;
-            const obj = JSON.parse(raw);
-            if (!obj || typeof obj !== 'object') return;
-            for (const [id, v] of Object.entries(obj)) {
-                if (!v || typeof v !== 'object') continue;
-                statsByMsg.set(id, {
-                    msgId: id,
-                    reqModel: v.rm || '',
-                    resolvedModel: v.am || '',
-                    modelSlug: v.ms || '',
-                    thinkingEffort: v.ef || '',
-                    tokens: typeof v.tok === 'number' ? v.tok : null,
-                    tps: typeof v.tps === 'number' ? v.tps : null,
-                    dur: typeof v.dur === 'number' ? v.dur : null,
-                    ttft: typeof v.ttft === 'number' ? v.ttft : null,
-                    totalDur: typeof v.td === 'number' ? v.td : null,
-                    exact: !!v.ex,
-                    ts: v.ts || 0,
-                });
+            if (raw) {
+                const obj = JSON.parse(raw);
+                if (obj && typeof obj === 'object') {
+                    for (const [id, v] of Object.entries(obj)) {
+                        if (!v || typeof v !== 'object') continue;
+                        statsByMsg.set(id, {
+                            msgId: id,
+                            reqModel: v.rm || '',
+                            resolvedModel: v.am || '',
+                            modelSlug: v.ms || '',
+                            thinkingEffort: v.ef || '',
+                            tokens: typeof v.tok === 'number' ? v.tok : null,
+                            userTok: typeof v.ut === 'number' ? v.ut : null,
+                            userExact: !!v.ux,
+                            tps: typeof v.tps === 'number' ? v.tps : null,
+                            dur: typeof v.dur === 'number' ? v.dur : null,
+                            ttft: typeof v.ttft === 'number' ? v.ttft : null,
+                            totalDur: typeof v.td === 'number' ? v.td : null,
+                            exact: !!v.ex,
+                            ts: v.ts || 0,
+                        });
+                    }
+                }
             }
         } catch { /* storage disabled or corrupt */ }
+        try {
+            const raw = localStorage.getItem(USER_TOK_KEY);
+            if (raw) {
+                const obj = JSON.parse(raw);
+                if (obj && typeof obj === 'object') {
+                    for (const [id, v] of Object.entries(obj)) {
+                        if (v && typeof v.tok === 'number') {
+                            userTokByMsg.set(id, { tok: v.tok, exact: !!v.ex, ts: v.ts || 0 });
+                        }
+                    }
+                }
+            }
+        } catch { /* ignore */ }
+        try {
+            const raw = localStorage.getItem(TOTALS_KEY);
+            if (raw) {
+                const obj = JSON.parse(raw);
+                if (obj && typeof obj === 'object') {
+                    for (const [cid, v] of Object.entries(obj)) {
+                        if (!v || typeof v !== 'object') continue;
+                        convTotals.set(cid, {
+                            out: typeof v.out === 'number' ? v.out : 0,
+                            outExact: !!v.ex,
+                            inTok: typeof v.in === 'number' ? v.in : 0,
+                            turns: new Set(Array.isArray(v.t) ? v.t : []),
+                            models: new Map(Object.entries(v.m || {})),
+                            ts: v.ts || 0,
+                        });
+                    }
+                }
+            }
+        } catch { /* ignore */ }
     }
 
     function saveCacheNow() {
@@ -174,6 +251,8 @@
                 if (v.modelSlug) row.ms = v.modelSlug;
                 if (v.thinkingEffort) row.ef = v.thinkingEffort;
                 if (typeof v.tokens === 'number') row.tok = Math.round(v.tokens);
+                if (typeof v.userTok === 'number') row.ut = Math.round(v.userTok);
+                if (v.userExact) row.ux = 1;
                 if (typeof v.tps === 'number') row.tps = Number(v.tps.toFixed(2));
                 if (typeof v.dur === 'number') row.dur = Number(v.dur.toFixed(2));
                 if (typeof v.ttft === 'number') row.ttft = Number(v.ttft.toFixed(2));
@@ -183,6 +262,35 @@
             }
             localStorage.setItem(CACHE_KEY, JSON.stringify(out));
         } catch { /* quota or disabled */ }
+        try {
+            const entries = Array.from(userTokByMsg.entries())
+                .sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))
+                .slice(0, USER_TOK_MAX);
+            const out = Object.create(null);
+            for (const [id, v] of entries) {
+                out[id] = { tok: Math.round(v.tok), ex: v.exact ? 1 : 0, ts: v.ts || 0 };
+            }
+            localStorage.setItem(USER_TOK_KEY, JSON.stringify(out));
+        } catch { /* ignore */ }
+        try {
+            const entries = Array.from(convTotals.entries())
+                .filter(([, v]) => v && (v.out > 0 || v.inTok > 0))
+                .sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))
+                .slice(0, TOTALS_MAX);
+            const out = Object.create(null);
+            for (const [cid, v] of entries) {
+                const models = Object.create(null);
+                for (const [slug, tok] of v.models) {
+                    if (slug && tok > 0) models[slug] = Math.round(tok);
+                }
+                out[cid] = {
+                    out: Math.round(v.out), ex: v.outExact ? 1 : 0,
+                    in: Math.round(v.inTok), t: Array.from(v.turns).slice(-60),
+                    m: models, ts: v.ts || 0,
+                };
+            }
+            localStorage.setItem(TOTALS_KEY, JSON.stringify(out));
+        } catch { /* ignore */ }
     }
 
     function schedulePersist() {
@@ -201,12 +309,81 @@
             if (prev?.resolvedModel && !rec.resolvedModel) merged.resolvedModel = prev.resolvedModel;
             if (prev?.modelSlug && !rec.modelSlug) merged.modelSlug = prev.modelSlug;
             if (prev?.thinkingEffort && !rec.thinkingEffort) merged.thinkingEffort = prev.thinkingEffort;
+            if (typeof prev?.userTok === 'number' && rec.userTok == null) {
+                merged.userTok = prev.userTok;
+                merged.userExact = prev.userExact;
+            }
             statsByMsg.set(rec.msgId, merged);
             if (rec.turnKey) statsByTurn.set(rec.turnKey, merged);
             schedulePersist();
         } else if (rec.turnKey) {
             statsByTurn.set(rec.turnKey, rec);
         }
+        scheduleSync();
+    }
+
+    // ================= User message token counting =================
+    function recordUserTok(userMsgId, text) {
+        if (!userMsgId || !text) return;
+        const c = countExactOrEst(text);
+        const prev = userTokByMsg.get(userMsgId);
+        if (prev && prev.exact && !c.exact) return;
+        userTokByMsg.set(userMsgId, { tok: c.n, exact: c.exact, ts: Date.now() });
+        schedulePersist();
+    }
+
+    // ================= Conversation cumulative totals =================
+    function totalsFor(convId) {
+        const cid = normConv(convId);
+        if (!cid || cid.startsWith('local-') || cid.startsWith('WEB:')) return null;
+        let t = convTotals.get(cid);
+        if (!t) {
+            t = { out: 0, outExact: true, inTok: 0, turns: new Set(), models: new Map(), ts: 0 };
+            convTotals.set(cid, t);
+        }
+        return t;
+    }
+
+    function addTotals(convId, asstMsgId, userMsgId, tokens, exact, modelSlug) {
+        if (!(typeof tokens === 'number') || tokens <= 0) return;
+        const t = totalsFor(convId);
+        if (!t) return;
+        if (asstMsgId) {
+            if (t.turns.has(asstMsgId)) return; // already counted
+            t.turns.add(asstMsgId);
+        }
+        t.out += tokens;
+        if (!exact) t.outExact = false;
+        if (modelSlug) t.models.set(modelSlug, (t.models.get(modelSlug) || 0) + tokens);
+        t.ts = Date.now();
+        if (userMsgId) {
+            const u = userTokByMsg.get(userMsgId);
+            if (u && u.tok > 0) t.inTok += u.tok;
+        }
+        schedulePersist();
+        scheduleSync();
+    }
+
+    // Migrate totals recorded under an optimistic local conversation key to
+    // the real conversation id once the URL/SSE reveals it.
+    function migrateTotals(fromId, toId) {
+        const from = normConv(fromId);
+        const to = normConv(toId);
+        if (!from || !to || from === to) return;
+        const src = convTotals.get(from);
+        if (!src) return;
+        const dst = totalsFor(to);
+        if (!dst) return;
+        for (const id of src.turns) dst.turns.add(id);
+        dst.out += src.out;
+        if (!src.outExact) dst.outExact = false;
+        dst.inTok += src.inTok;
+        for (const [slug, tok] of src.models) {
+            dst.models.set(slug, (dst.models.get(slug) || 0) + tok);
+        }
+        if (src.ts > dst.ts) dst.ts = src.ts;
+        convTotals.delete(from);
+        schedulePersist();
         scheduleSync();
     }
 
@@ -315,7 +492,19 @@
 
         let updated = false;
         for (const { m, turnKey } of entries) {
-            if (!m || m.author?.role !== 'assistant' || !m.id) continue;
+            if (!m || !m.author?.role || !m.id) continue;
+
+            // User messages: count prompt tokens client-side (server never
+            // reports them). Live captures (SSE body / input_message frame)
+            // take precedence over the history copy.
+            if (m.author.role === 'user') {
+                const parts = Array.isArray(m.content?.parts)
+                    ? m.content.parts.filter(p => typeof p === 'string').join('\n')
+                    : '';
+                if (parts && !userTokByMsg.has(m.id)) recordUserTok(m.id, parts);
+                continue;
+            }
+            if (m.author.role !== 'assistant') continue;
             const ct = m.content?.content_type || '';
             const parts = Array.isArray(m.content?.parts)
                 ? m.content.parts.filter(p => typeof p === 'string').join('')
@@ -355,6 +544,11 @@
                 endTurn: m.end_turn === true,
             };
             historyByMsg.set(m.id, rec);
+
+            // Feed the conversation cumulative totals (history backfill covers
+            // turns that streamed before the userscript was installed).
+            if (tokens > 0) addTotals(cid, m.id, turnKey || '', tokens, exact,
+                resolvedModel || modelSlug);
 
             // Prefer final/end_turn messages for turnKey lookup
             if (turnKey) {
@@ -433,6 +627,7 @@
             reqModel: meta.reqModel || '',
             reqEffort: meta.reqEffort || '',
             userMsgId: meta.userMsgId || '',
+            userText: meta.userText || '',
             reqStartT: meta.reqStartT || performance.now(),
             resolvedModel: '',
             modelSlug: '',
@@ -549,12 +744,24 @@
             dur = (ms.finishT - ms.t0) / 1000;
         }
         const tps = (dur >= 0.05 && measuredTok > 0) ? (measuredTok / dur) : null;
-        const ttft = (st.reqStartT && ms.t0 > st.reqStartT)
-            ? (ms.t0 - st.reqStartT) / 1000
-            : (st.serverTtfvtMs ? st.serverTtfvtMs / 1000 : null);
+        // Prefer the server-reported first-visible-token latency when it has
+        // already arrived (server_ste_metadata precedes stream completion);
+        // the client-measured value (request start → first delta) is the
+        // fallback and the live-badge source.
+        const ttft = (st.serverTtfvtMs && st.serverTtfvtMs > 0)
+            ? st.serverTtfvtMs / 1000
+            : ((st.reqStartT && ms.t0 > st.reqStartT)
+                ? (ms.t0 - st.reqStartT) / 1000
+                : null);
         const totalDur = (st.reqStartT && endT > st.reqStartT)
             ? (endT - st.reqStartT) / 1000
             : null;
+
+        // Prompt tokens for this turn: prefer the live request body text.
+        if (st.userText && st.userMsgId && !userTokByMsg.has(st.userMsgId)) {
+            recordUserTok(st.userMsgId, st.userText);
+        }
+        const userRec = st.userMsgId ? userTokByMsg.get(st.userMsgId) : null;
 
         recordLiveStats({
             msgId: ms.id || '',
@@ -567,28 +774,30 @@
             rawText: fullText,
             tokens: counted.n,
             exact: counted.exact,
+            userTok: userRec ? userRec.tok : null,
+            userExact: userRec ? userRec.exact : false,
             tps,
             dur: dur > 0 ? dur : null,
             ttft,
             totalDur,
         });
 
+        // Accumulate the conversation-wide output/input totals.
+        if (counted.n > 0) {
+            addTotals(st.conv, ms.id || null, st.userMsgId || '', counted.n,
+                counted.exact, ms.resolvedModel || st.resolvedModel || ms.modelSlug || st.modelSlug || '');
+        }
+
         // Update floating badge if this is the active stream on current conv
         if (st === activeStream && st.conv === curConv && badge) {
             st.badgeDone = true;
-            const model = formatModelLabel({
-                reqModel: st.reqModel,
-                resolvedModel: ms.resolvedModel || st.resolvedModel,
-                modelSlug: ms.modelSlug || st.modelSlug,
-            });
             const parts = [];
-            if (model) parts.push(model);
+            if (ttft !== null) parts.push(`ttft ${fmtDur(ttft)}`);
             if (tps !== null) parts.push(`${fmtRate(tps)} tok/s`);
-            parts.push(`${fmtTok(counted.n)} tok`);
-            if (dur > 0) parts.push(fmtDur(dur));
-            badge.style.display = '';
+            parts.push(fmtTok(counted.n));
+            badge.style.display = 'inline-flex';
             badge.style.opacity = '.55';
-            setBadge(parts.join(' · '), counted.exact);
+            setBadge(parts, counted.exact);
         }
     }
 
@@ -601,6 +810,32 @@
             return;
         }
         if (!ev || typeof ev !== 'object') return;
+
+        // Server echo of the outbound prompt: capture the user message id and
+        // text even when the fetch body wasn't parseable (e.g. resume).
+        if (ev.type === 'input_message' && ev.input_message && typeof ev.input_message === 'object') {
+            const im = ev.input_message;
+            if (im.id) {
+                if (!st.userMsgId) st.userMsgId = im.id;
+                const parts = Array.isArray(im.content?.parts)
+                    ? im.content.parts.filter(p => typeof p === 'string').join('\n').trim()
+                    : '';
+                if (parts) {
+                    if (!st.userText) st.userText = parts;
+                    if (!userTokByMsg.has(im.id)) recordUserTok(im.id, parts);
+                }
+            }
+        }
+
+        // End-of-stream conversation metadata: record the conversation's
+        // default model and (usually empty) server-side limit info.
+        if (ev.type === 'conversation_detail_metadata') {
+            const cid = normConv(ev.conversation_id || st.conv);
+            if (cid && typeof ev.default_model_slug === 'string' && ev.default_model_slug) {
+                convDefaultModel.set(cid, ev.default_model_slug);
+            }
+        }
+
         const ops = (Array.isArray(ev.v) && (ev.o === 'patch' || !ev.p) &&
             ev.v.some(op => op && typeof op === 'object' &&
                 ('p' in op || 'o' in op))) ? ev.v : [ev];
@@ -623,7 +858,10 @@
                         if (st.resolvedModel) existing.resolvedModel = st.resolvedModel;
                         if (st.modelSlug) existing.modelSlug = st.modelSlug;
                         if (st.thinkingEffort) existing.thinkingEffort = st.thinkingEffort;
-                        if (st.serverTtfvtMs && !existing.ttft) {
+                        if (st.serverTtfvtMs && st.serverTtfvtMs > 0) {
+                            // Server-authoritative value — overwrite the
+                            // client-measured fallback (matters for resumed
+                            // streams where the client clock starts late).
                             existing.ttft = st.serverTtfvtMs / 1000;
                         }
                         schedulePersist();
@@ -778,7 +1016,12 @@
 
     (function hookFetch() {
         const orig = window.fetch;
-        if (!orig || orig.__ts) return;
+        if (!orig) return;
+        // No "__ts" guard here on purpose: another copy of this script (e.g.
+        // a still-installed standalone version) may have wrapped fetch first.
+        // Wrapping again is safe — each layer tees its own branch and keeps
+        // its own stats — whereas skipping the wrap would leave THIS instance
+        // without any stream data.
         nativeFetch = orig;
         const wrapped = function (...args) {
             const url = typeof args[0] === 'string' ? args[0]
@@ -805,8 +1048,21 @@
                         reqMeta.convId = parsed.conversation_id || null;
                         reqMeta.reqModel = typeof parsed.model === 'string' ? parsed.model : '';
                         reqMeta.reqEffort = typeof parsed.thinking_effort === 'string' ? parsed.thinking_effort : '';
-                        if (Array.isArray(parsed.messages) && parsed.messages[0]?.id) {
-                            reqMeta.userMsgId = parsed.messages[0].id;
+                        if (Array.isArray(parsed.messages)) {
+                            // The outbound prompt body carries the full user
+                            // message text — count it with o200k exactly.
+                            for (const m of parsed.messages) {
+                                if (m?.id && !reqMeta.userMsgId) reqMeta.userMsgId = m.id;
+                                const role = m?.author?.role || '';
+                                if (role && role !== 'user') continue;
+                                const parts = Array.isArray(m?.content?.parts)
+                                    ? m.content.parts.filter(p => typeof p === 'string')
+                                    : [];
+                                const text = parts.join('\n').trim();
+                                if (!text) continue;
+                                reqMeta.userText = reqMeta.userText
+                                    ? `${reqMeta.userText}\n${text}` : text;
+                            }
                         }
                     }
                 } catch {}
@@ -846,42 +1102,150 @@
     let styleInjected = false;
     function ensureStyle() {
         if (styleInjected || !document.head) return styleInjected;
-        if (document.getElementById(STYLE_ID)) { styleInjected = true; return true; }
-        const st = document.createElement('style');
-        st.id = STYLE_ID;
+        // Always (re)write our stylesheet content: an element with this id may
+        // already exist from an older standalone copy of the script, whose CSS
+        // lacks the newer rules (detail panel, data-open, cursor…).
+        let st = document.getElementById(STYLE_ID);
+        if (!st) {
+            st = document.createElement('style');
+            st.id = STYLE_ID;
+            document.head.appendChild(st);
+        }
         st.textContent = `
 [${FOOTER_ATTR}] {
     display: inline-flex;
     align-items: center;
-    gap: 0;
-    margin-inline-start: 6px;
-    padding: 1px 7px;
-    border-radius: 6px;
-    font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    gap: 10px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    font-family: var(--font-ui-family, ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif);
+    font-size: 12px;
+    line-height: 32px;
+    height: 32px;
     font-variant-numeric: tabular-nums;
-    color: var(--app-color-text-foreground-tertiary, var(--text-tertiary, #7a7a7a));
-    background: var(--app-color-background-surface-secondary, var(--main-surface-secondary, rgba(128, 128, 128, 0.08)));
-    border: 1px solid var(--app-color-border-light, var(--border-light, rgba(128, 128, 128, 0.14)));
+    color: var(--color-text-tertiary, var(--app-color-text-foreground-tertiary, #8f8f8f));
+    background: transparent;
     white-space: nowrap;
     user-select: text;
-    cursor: default;
+    cursor: pointer;
     vertical-align: middle;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: none;
+    overflow: visible;
+    transition: color .12s ease;
+}
+/* Push the stats to the right when they fit; if flex-wrap moves them to
+   their own line, space-between packs that single line to the left. */
+.turn-action-controls:has(> [${FOOTER_ATTR}]) {
+    justify-content: space-between;
+}
+[${FOOTER_ATTR}]:hover {
+    color: var(--color-text-secondary, var(--app-color-text-foreground-secondary, #5d5d5d));
+}
+[${FOOTER_ATTR}][data-detail-open] {
+    color: var(--color-text-primary, var(--app-color-text-foreground, #0d0d0d));
 }
 [${FOOTER_ATTR}] .cgpt-ts-model {
-    color: var(--app-color-text-foreground-secondary, var(--text-secondary, #5d5d5d));
-    font-weight: 500;
-}
-[${FOOTER_ATTR}] .cgpt-ts-sep {
-    opacity: 0.45;
+    color: inherit;
 }
 [${FOOTER_ATTR}] .cgpt-ts-est {
-    opacity: 0.55;
-    font-size: 9px;
+    color: var(--color-text-tertiary, var(--app-color-text-foreground-tertiary, #8f8f8f));
+    font-size: 10px;
     margin-left: 2px;
     vertical-align: 1px;
+}
+/* Top-right live stats badge */
+[data-token-speed] {
+    position: fixed;
+    top: 60px;
+    right: 16px;
+    z-index: 2147479990;
+    display: none;
+    align-items: baseline;
+    gap: 8px;
+    pointer-events: none;
+    padding: 4px 10px;
+    border-radius: var(--menu-item-radius, 12px);
+    font-family: var(--font-ui-family, ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif);
+    font-size: 12px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--color-text-secondary, var(--app-color-text-foreground-secondary, #5d5d5d));
+    background: var(--menu-background-color, var(--app-color-background-elevated-primary, #fff));
+    box-shadow: var(--menu-box-shadow, 0 0 0 .5px rgba(0, 0, 0, .1), 0 8px 16px -4px rgba(0, 0, 0, .12));
+    backdrop-filter: var(--menu-backdrop-filter, blur(8px));
+    -webkit-backdrop-filter: var(--menu-backdrop-filter, blur(8px));
+    transition: opacity .3s;
+}
+[data-token-speed] .cgpt-ts-est {
+    color: var(--color-text-tertiary, var(--app-color-text-foreground-tertiary, #8f8f8f));
+    font-size: 10px;
+}
+#cgpt-ts-detail {
+    position: fixed;
+    z-index: 2147479985;
+    display: none;
+    box-sizing: border-box;
+    min-width: 220px;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 8px;
+    border-radius: var(--menu-radius, 16px);
+    background: var(--menu-background-color, var(--app-color-background-elevated-primary, #fff));
+    box-shadow: var(--menu-box-shadow, 0 0 0 .5px rgba(0, 0, 0, .1), 0 8px 16px -4px rgba(0, 0, 0, .12));
+    backdrop-filter: var(--menu-backdrop-filter, blur(8px));
+    -webkit-backdrop-filter: var(--menu-backdrop-filter, blur(8px));
+    font-family: var(--font-ui-family, ui-sans-serif, -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif);
+    font-size: 12px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text-primary, var(--app-color-text-foreground, #0d0d0d));
+    user-select: text;
+    cursor: default;
+    overflow: hidden;
+}
+#cgpt-ts-detail[data-open] { display: block; }
+#cgpt-ts-detail .cgpt-ts-d-section,
+#cgpt-ts-detail .cgpt-ts-d-row {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-height: 26px;
+    padding: 3px 8px;
+    border-radius: 8px;
+}
+#cgpt-ts-detail .cgpt-ts-d-section {
+    color: var(--color-text-tertiary, var(--app-color-text-foreground-tertiary, #8f8f8f));
+    white-space: nowrap;
+    font-size: 11px;
+}
+#cgpt-ts-detail .cgpt-ts-d-row {
+    justify-content: space-between;
+    gap: 12px;
+}
+#cgpt-ts-detail .cgpt-ts-d-k {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    color: var(--color-text-secondary, var(--app-color-text-foreground-secondary, #5d5d5d));
+    white-space: nowrap;
+}
+#cgpt-ts-detail .cgpt-ts-d-knote {
+    color: var(--color-text-tertiary, var(--app-color-text-foreground-tertiary, #8f8f8f));
+    font-size: 11px;
+}
+#cgpt-ts-detail .cgpt-ts-d-v {
+    flex: 0 0 auto;
+    color: var(--color-text-primary, var(--app-color-text-foreground, #0d0d0d));
+    text-align: right;
+    white-space: nowrap;
+}
+#cgpt-ts-detail .cgpt-ts-d-sep {
+    height: 1px;
+    margin: 6px;
+    background: var(--menu-separator-background-color, rgba(128, 128, 128, 0.16));
 }
 `;
         document.head.appendChild(st);
@@ -896,28 +1260,31 @@
     let badgeHideAt = 0;
 
     function makeBadge() {
-        const b = document.createElement('div');
-        b.dataset.tokenSpeed = '';
-        b.style.cssText =
-            'position:fixed;top:60px;right:16px;z-index:2147479990;pointer-events:none;' +
-            'font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;' +
-            'font-variant-numeric:tabular-nums;' +
-            'padding:2px 9px;border-radius:8px;white-space:nowrap;' +
-            'color:var(--app-color-text-foreground-secondary,var(--text-secondary,#5d5d5d));' +
-            'background:var(--app-color-background-elevated-primary,var(--main-surface-tertiary,#fff));' +
-            'border:1px solid var(--app-color-border-light,var(--border-light,rgba(0,0,0,.08)));' +
-            'box-shadow:var(--menu-box-shadow,0 4px 14px rgba(0,0,0,.08));' +
-            'display:none;transition:opacity .3s;';
-        document.documentElement.appendChild(b);
+        let b = document.querySelector('[data-token-speed]');
+        if (b) {
+            b.style.cssText = '';
+        } else {
+            b = document.createElement('div');
+            b.dataset.tokenSpeed = '';
+            document.documentElement.appendChild(b);
+        }
         return b;
     }
 
-    function setBadge(text, isExact = !!enc) {
+    function setBadge(parts, isExact = !!enc) {
         if (!badge) badge = makeBadge();
-        badge.textContent = text;
-        if (isExact || !text) return;
+        if (!Array.isArray(parts)) parts = parts ? [String(parts)] : [];
+        parts = parts.filter(Boolean);
+        badge.textContent = '';
+        if (!parts.length) return;
+        for (const part of parts) {
+            const sp = document.createElement('span');
+            sp.textContent = part;
+            badge.appendChild(sp);
+        }
+        if (isExact) return;
         const tag = document.createElement('span');
-        tag.style.cssText = 'opacity:.5;font-size:9px;margin-left:4px;vertical-align:1px';
+        tag.className = 'cgpt-ts-est';
         tag.textContent = 'est';
         badge.appendChild(tag);
     }
@@ -1011,26 +1378,63 @@
             (ctx.turnKey && statsByTurn.get(ctx.turnKey)) || null;
         const hist = (ctx.messageId && historyByMsg.get(ctx.messageId)) ||
             (ctx.turnKey && historyByTurn.get(ctx.turnKey)) || null;
+        const totals = ctx.convId ? convTotals.get(ctx.convId) : null;
 
-        // Trigger one-time history metadata fetch when model is unknown on a persisted conv
-        if (ctx.convId && !hist && !(live && (live.resolvedModel || live.modelSlug || live.reqModel))) {
+        // Real-time figures while this very turn is still streaming: the
+        // action bar can mount before the stream ends, so surface live
+        // client-measured values then. The server's server_ttfvt_ms only
+        // arrives with the end-of-stream metadata and replaces them after
+        // finalize (finalizeStream prefers it; the backfill overwrites).
+        let liveEff = live;
+        let streamingNow = false;
+        if (!live && activeStream && !activeStream.finalized &&
+            activeStream.conv === curConv) {
+            const ms = pickFinalMsg(activeStream);
+            if (ms && ms.growth > 0 &&
+                (!ctx.messageId || !ms.id || ms.id === ctx.messageId ||
+                 (ctx.turnKey && activeStream.userMsgId === ctx.turnKey))) {
+                const s = activeStream;
+                const liveTok = ms.total - ms.bulk;
+                liveEff = {
+                    reqModel: s.reqModel || '',
+                    resolvedModel: ms.resolvedModel || s.resolvedModel || '',
+                    modelSlug: ms.modelSlug || s.modelSlug || '',
+                    thinkingEffort: ms.thinkingEffort || s.thinkingEffort || s.reqEffort || '',
+                    tokens: liveTok > 0 ? liveTok : null,
+                    exact: !!enc,
+                    tps: (ms.lastRate > 0) ? ms.lastRate : null,
+                    ttft: (s.reqStartT && ms.t0 && ms.t0 > s.reqStartT)
+                        ? (ms.t0 - s.reqStartT) / 1000 : null,
+                    dur: null,
+                    totalDur: null,
+                    turnKey: s.userMsgId || '',
+                };
+                streamingNow = true;
+            }
+        }
+
+        // Trigger one-time history metadata fetch when either the model is
+        // unknown or this conversation's cumulative totals have not been
+        // backfilled yet (deduped per page load inside fetchConversationMeta).
+        if (ctx.convId && !hist && (!(liveEff && (liveEff.resolvedModel || liveEff.modelSlug || liveEff.reqModel)) ||
+            !totals || totals.turns.size === 0)) {
             fetchConversationMeta(ctx.convId);
         }
 
-        const reqModel = live?.reqModel || '';
-        const resolvedModel = live?.resolvedModel || hist?.resolvedModel || '';
-        const modelSlug = live?.modelSlug || hist?.modelSlug || '';
+        const reqModel = liveEff?.reqModel || '';
+        const resolvedModel = liveEff?.resolvedModel || hist?.resolvedModel || '';
+        const modelSlug = liveEff?.modelSlug || hist?.modelSlug || '';
         const defaultModel = hist?.defaultModel ||
             (ctx.convId && convDefaultModel.get(ctx.convId)) || '';
-        const thinkingEffort = live?.thinkingEffort || hist?.thinkingEffort || '';
+        const thinkingEffort = liveEff?.thinkingEffort || hist?.thinkingEffort || '';
 
         const modelLabel = formatModelLabel({ reqModel, resolvedModel, modelSlug, defaultModel });
 
         let tokens = null;
         let exact = !!enc;
-        if (live && typeof live.tokens === 'number' && live.tokens > 0) {
-            tokens = live.tokens;
-            exact = !!live.exact;
+        if (liveEff && typeof liveEff.tokens === 'number' && liveEff.tokens > 0) {
+            tokens = liveEff.tokens;
+            exact = !!liveEff.exact;
         } else if (hist && typeof hist.tokens === 'number' && hist.tokens > 0) {
             tokens = hist.tokens;
             exact = !!hist.exact;
@@ -1042,34 +1446,99 @@
             }
         }
 
-        const tps = (live && typeof live.tps === 'number' && live.tps > 0) ? live.tps : null;
-        const dur = (live && typeof live.dur === 'number' && live.dur > 0) ? live.dur : null;
+        const tps = (liveEff && typeof liveEff.tps === 'number' && liveEff.tps > 0) ? liveEff.tps : null;
+        const dur = (liveEff && typeof liveEff.dur === 'number' && liveEff.dur > 0) ? liveEff.dur : null;
+        const ttft = (liveEff && typeof liveEff.ttft === 'number' && liveEff.ttft > 0) ? liveEff.ttft : null;
 
-        if (!modelLabel && tokens === null && tps === null && dur === null) return null;
+        // User prompt tokens for this turn (client-counted; the server does
+        // not report them anywhere). The DOM turn key is not necessarily the
+        // user message id, so also try the id recorded on the assistant
+        // message's live/history record.
+        let userTok = null;
+        let userExact = false;
+        const candKeys = [];
+        if (ctx.turnKey) candKeys.push(ctx.turnKey);
+        if (ctx.messageId) {
+            candKeys.push(ctx.messageId);
+            const lm = statsByMsg.get(ctx.messageId);
+            if (lm?.turnKey) candKeys.push(lm.turnKey);
+            const hm = historyByMsg.get(ctx.messageId);
+            if (hm?.turnKey) candKeys.push(hm.turnKey);
+        }
+        if (streamingNow && activeStream.userMsgId) {
+            candKeys.push(activeStream.userMsgId);
+        }
+        for (const k of candKeys) {
+            const u = userTokByMsg.get(k);
+            if (u && u.tok > 0) { userTok = u.tok; userExact = u.exact; break; }
+        }
+        if (userTok === null && liveEff && typeof liveEff.userTok === 'number' && liveEff.userTok > 0) {
+            userTok = liveEff.userTok;
+            userExact = !!liveEff.userExact;
+        }
+
+        if (!modelLabel && tokens === null && tps === null && dur === null &&
+            userTok === null && ttft === null) return null;
 
         const segments = [];
         if (modelLabel) segments.push({ cls: 'cgpt-ts-model', text: modelLabel });
-        if (tokens !== null) segments.push({ text: `${fmtTok(tokens)} tok`, est: !exact });
+        if (userTok !== null && userTok > 0) {
+            segments.push({ text: `↑${fmtTok(userTok)}`, est: !userExact, tip: '输入 Token' });
+        }
+        if (tokens !== null) segments.push({ text: `↓${fmtTok(tokens)}`, est: !exact, tip: '输出 Token' });
+        // Chronological order: wait for first token → generation rate → total
+        // wall time. `total` is the whole request span; the generation-only
+        // span (tps denominator) lives in the detail panel.
+        if (ttft !== null) segments.push({ text: `ttft ${fmtDur(ttft)}`, tip: '首字延迟 (服务端 server_ttfvt_ms 优先，客户端测量兜底)' });
         if (tps !== null) segments.push({ text: `${fmtRate(tps)} tok/s` });
-        if (dur !== null) segments.push({ text: fmtDur(dur) });
-
-        // Tooltip with full breakdown
-        const tips = [];
-        if (reqModel) tips.push(`请求模型: ${reqModel}`);
-        if (resolvedModel || modelSlug) tips.push(`实际模型: ${resolvedModel || modelSlug}`);
-        else if (defaultModel) tips.push(`会话模型: ${defaultModel}`);
-        if (thinkingEffort) tips.push(`思考强度: ${thinkingEffort}`);
-        if (tokens !== null) tips.push(`回复 Token: ${fmtTok(tokens)} (${exact ? 'o200k 精确' : '估算'})`);
-        if (tps !== null) tips.push(`生成速度: ${fmtRate(tps)} tok/s`);
-        if (dur !== null) tips.push(`生成耗时: ${dur.toFixed(2)}s`);
-        if (live?.ttft) tips.push(`首字延迟 (TTFT): ${live.ttft.toFixed(2)}s`);
-        if (live?.totalDur) tips.push(`总耗时: ${live.totalDur.toFixed(2)}s`);
-        if (tps === null && dur === null) {
-            tips.push('历史回复未记录流式耗时与 TPS');
+        if (liveEff?.totalDur) {
+            segments.push({ text: `total ${fmtDur(liveEff.totalDur)}`, tip: '总耗时：请求发出 → 回复完成（含首字等待）' });
+        } else if (dur !== null) {
+            segments.push({ text: fmtDur(dur), tip: '生成耗时：首个 delta → 流式结束（总耗时未记录）' });
         }
 
-        const sig = segments.map(s => `${s.cls || ''}:${s.text}:${s.est ? 1 : 0}`).join('|');
-        return { segments, title: tips.join('\n'), sig };
+        // Structured detail rows for the hover-to-open panel. Only the two
+        // duration rows carry notes; everything else stays bare for readability.
+        const rows = [];
+        const actModel = resolvedModel || modelSlug || '';
+        if (reqModel && actModel && reqModel !== actModel) {
+            rows.push({ k: '请求模型', v: reqModel });
+            rows.push({ k: '实际模型', v: actModel });
+        } else if (actModel || reqModel || defaultModel) {
+            rows.push({ k: '模型', v: actModel || reqModel || defaultModel || '' });
+        }
+        if (thinkingEffort) rows.push({ k: '思考强度', v: thinkingEffort });
+        rows.push({
+            k: '输入 Token',
+            v: (userTok !== null && userTok > 0) ? `${fmtTok(userTok)}${userExact ? '' : ' (est)'}` : '',
+        });
+        rows.push({
+            k: '输出 Token',
+            v: (tokens !== null) ? `${fmtTok(tokens)}${exact ? '' : ' (est)'}` : '',
+        });
+        if (tps !== null) rows.push({ k: '生成速度', v: `${fmtRate(tps)} tok/s` });
+        if (ttft !== null) rows.push({ k: '首字延迟', v: fmtDur(ttft) });
+        if (dur !== null) rows.push({ k: '生成耗时', v: fmtDur(dur), note: '首个 delta → 流式结束' });
+        if (liveEff?.totalDur) {
+            rows.push({ k: '总耗时', v: `${liveEff.totalDur.toFixed(2)}s`, note: '请求发出 → 回复完成' });
+        }
+        if (totals) {
+            rows.push({ sep: '会话累计' });
+            rows.push({ k: '输出累计', v: fmtTok(totals.out) });
+            if (totals.inTok > 0) rows.push({ k: '输入累计', v: fmtTok(totals.inTok) });
+            rows.push({ k: '回复轮数', v: String(totals.turns.size) });
+            // Per-model breakdown only earns its row when the conversation
+            // actually switched models — otherwise it just mirrors 输出累计.
+            const modelList = Array.from(totals.models.entries()).filter(([, tk]) => tk > 0);
+            if (modelList.length > 1) {
+                for (const [slug, tk] of modelList) {
+                    rows.push({ k: slug, v: fmtTok(tk) });
+                }
+            }
+        }
+
+        const sig = segments.map(s => `${s.cls || ''}:${s.text}:${s.est ? 1 : 0}:${s.tip || ''}`).join('|');
+        return { segments, rows, sig };
     }
 
     function renderFooter(ctrl, view) {
@@ -1079,21 +1548,20 @@
             el.setAttribute(FOOTER_ATTR, '');
             ctrl.appendChild(el);
         }
-        if (el.dataset.tsSig === view.sig && el.title === view.title) return;
+        // Click handling is delegated at the document capture level (see
+        // installDetailDismiss) so it works even when the element was created
+        // by an older standalone copy of the script with its own handler.
+        if (el.dataset.tsSig === view.sig) return;
         el.dataset.tsSig = view.sig;
-        el.title = view.title;
+        el.__tsRows = view.rows;
+        el.removeAttribute('title');
         el.textContent = '';
 
-        view.segments.forEach((seg, idx) => {
-            if (idx > 0) {
-                const sep = document.createElement('span');
-                sep.className = 'cgpt-ts-sep';
-                sep.textContent = '\u00a0·\u00a0';
-                el.appendChild(sep);
-            }
+        view.segments.forEach((seg) => {
             const sp = document.createElement('span');
             if (seg.cls) sp.className = seg.cls;
             sp.textContent = seg.text;
+            if (seg.tip) sp.title = seg.tip;
             if (seg.est) {
                 const est = document.createElement('span');
                 est.className = 'cgpt-ts-est';
@@ -1101,6 +1569,240 @@
                 sp.appendChild(est);
             }
             el.appendChild(sp);
+        });
+        // The panel data may have changed even when the inline segments did
+        // not (e.g. server_ttfvt_ms backfill) — refresh an open panel.
+        if (detailAnchor === el && detailPanel && detailPanel.hasAttribute('data-open')) {
+            fillFooterDetail(el);
+        }
+    }
+
+    // ================= Click-to-expand detail panel =================
+    let detailPanel = null;
+    let detailAnchor = null;
+
+    function ensureDetailPanel() {
+        if (detailPanel && detailPanel.isConnected) return detailPanel;
+        detailPanel = document.createElement('div');
+        detailPanel.id = 'cgpt-ts-detail';
+        detailPanel.setAttribute('role', 'dialog');
+        detailPanel.setAttribute('aria-label', '回复统计详情');
+        document.documentElement.appendChild(detailPanel);
+        return detailPanel;
+    }
+
+    function fillFooterDetail(anchor) {
+        // Recompute live from this instance's own data instead of trusting
+        // the footer element's stored rows — in coexistence the element may
+        // have been last rendered by an older standalone copy.
+        let rows = null;
+        if (anchor) {
+            const ctrl = anchor.parentElement;
+            const ctx = ctrl ? resolveControlContext(ctrl) : null;
+            const view = ctx ? buildFooterView(ctx) : null;
+            if (view && view.rows && view.rows.length) rows = view.rows;
+        }
+        if ((!rows || !rows.length) && anchor && anchor.__tsRows && anchor.__tsRows.length) {
+            rows = anchor.__tsRows;
+        }
+        if (!rows || !rows.length) return false;
+        const panel = ensureDetailPanel();
+        panel.textContent = '';
+        for (const row of rows) {
+            if (row.sep) {
+                const sep = document.createElement('div');
+                sep.className = 'cgpt-ts-d-sep';
+                sep.setAttribute('role', 'separator');
+                panel.appendChild(sep);
+                const section = document.createElement('div');
+                section.className = 'cgpt-ts-d-section';
+                section.textContent = row.sep;
+                panel.appendChild(section);
+                continue;
+            }
+            const line = document.createElement('div');
+            line.className = 'cgpt-ts-d-row';
+            const k = document.createElement('span');
+            k.className = 'cgpt-ts-d-k';
+            k.textContent = row.k;
+            const v = document.createElement('span');
+            v.className = 'cgpt-ts-d-v';
+            v.textContent = row.v;
+            if (row.note) {
+                // Explanation lives beside the label on the left; the right
+                // column is reserved for the value only.
+                const n = document.createElement('span');
+                n.className = 'cgpt-ts-d-knote';
+                n.textContent = `（${row.note}）`;
+                k.appendChild(n);
+            }
+            line.append(k);
+            if (row.v) line.append(v);
+            panel.appendChild(line);
+        }
+        return true;
+    }
+
+    function positionFooterDetail(anchor) {
+        if (!detailPanel) return;
+        const rect = anchor.getBoundingClientRect();
+        detailPanel.style.visibility = 'hidden';
+        detailPanel.style.display = '';
+        detailPanel.setAttribute('data-open', '');
+        const pw = detailPanel.offsetWidth;
+        const ph = detailPanel.offsetHeight;
+        let left = Math.min(rect.right - pw, window.innerWidth - pw - 12);
+        left = Math.max(8, left);
+        let top = rect.bottom + 6;
+        if (top + ph > window.innerHeight - 8) top = Math.max(8, rect.top - ph - 6);
+        detailPanel.style.left = `${Math.round(left)}px`;
+        detailPanel.style.top = `${Math.round(top)}px`;
+        detailPanel.style.visibility = '';
+    }
+
+    function openFooterDetail(anchor) {
+        if (!fillFooterDetail(anchor)) return;
+        if (detailAnchor && detailAnchor !== anchor) {
+            detailAnchor.removeAttribute('data-detail-open');
+        }
+        detailAnchor = anchor;
+        anchor.setAttribute('data-detail-open', '');
+        positionFooterDetail(anchor);
+    }
+
+    function closeFooterDetail() {
+        if (detailAnchor) detailAnchor.removeAttribute('data-detail-open');
+        detailAnchor = null;
+        if (detailPanel) {
+            detailPanel.removeAttribute('data-open');
+            detailPanel.style.display = '';
+            detailPanel.style.visibility = '';
+        }
+    }
+
+    function toggleFooterDetail(anchor) {
+        if (detailAnchor === anchor) closeFooterDetail();
+        else openFooterDetail(anchor);
+    }
+
+    function installDetailDismiss() {
+        // Capture-phase delegation survives pages that stop propagation at
+        // their own listeners. Pointer presses close any open panel; a press
+        // on the current anchor is left to the click handler so it toggles.
+        let hoverSuppressed = null;
+        let hoverOpenTimer = 0;
+        let hoverCloseTimer = 0;
+        const clearHoverOpen = () => {
+            if (hoverOpenTimer) { clearTimeout(hoverOpenTimer); hoverOpenTimer = 0; }
+        };
+        const clearHoverClose = () => {
+            if (hoverCloseTimer) { clearTimeout(hoverCloseTimer); hoverCloseTimer = 0; }
+        };
+        const onClickCapture = (event) => {
+            const t = event.target;
+            if (!t || !t.closest) return;
+            const anchor = t.closest(`[${FOOTER_ATTR}]`);
+            if (anchor) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                event.__tsToolkitHandled = true;
+                if (detailAnchor === anchor) {
+                    closeFooterDetail();
+                    // Clicking the hovered footer dismisses the panel; keep it
+                    // closed until the pointer leaves and re-enters.
+                    hoverSuppressed = anchor;
+                } else {
+                    hoverSuppressed = null;
+                    openFooterDetail(anchor);
+                }
+                return;
+            }
+            if (detailPanel && detailPanel.hasAttribute('data-open')) {
+                closeFooterDetail();
+            }
+        };
+        window.addEventListener('click', onClickCapture, true);
+        document.addEventListener('click', onClickCapture, true);
+        const onPressCapture = (event) => {
+            if (!detailPanel || !detailPanel.hasAttribute('data-open')) return;
+            const t = event.target;
+            if (detailAnchor && t && t.closest &&
+                t.closest(`[${FOOTER_ATTR}]`) === detailAnchor) return;
+            closeFooterDetail();
+        };
+        window.addEventListener('pointerdown', onPressCapture, true);
+        document.addEventListener('pointerdown', onPressCapture, true);
+        window.addEventListener('mousedown', onPressCapture, true);
+        document.addEventListener('mousedown', onPressCapture, true);
+        window.addEventListener('touchstart', onPressCapture, true);
+        document.addEventListener('touchstart', onPressCapture, true);
+
+        // Hover shows the detail panel without a click. A short leave delay
+        // lets the pointer travel from the footer onto the panel itself.
+        const HOVER_OPEN_DELAY = 80;
+        const HOVER_CLOSE_DELAY = 160;
+        const scheduleHoverClose = (anchor) => {
+            clearHoverClose();
+            hoverCloseTimer = setTimeout(() => {
+                hoverCloseTimer = 0;
+                if (detailAnchor !== anchor) return;
+                if (anchor && anchor.matches && anchor.matches(':hover')) return;
+                if (detailPanel && detailPanel.matches && detailPanel.matches(':hover')) return;
+                closeFooterDetail();
+            }, HOVER_CLOSE_DELAY);
+        };
+        const onHoverOver = (event) => {
+            const t = event.target;
+            if (!t || !t.closest) return;
+            if (detailPanel && detailPanel.contains(t)) {
+                clearHoverClose();
+                return;
+            }
+            const anchor = t.closest(`[${FOOTER_ATTR}]`);
+            if (!anchor) return;
+            clearHoverClose();
+            if (hoverSuppressed === anchor) return;
+            if (detailAnchor === anchor) return;
+            clearHoverOpen();
+            hoverOpenTimer = setTimeout(() => {
+                hoverOpenTimer = 0;
+                if (anchor.isConnected && anchor.matches && anchor.matches(':hover')) {
+                    openFooterDetail(anchor);
+                }
+            }, HOVER_OPEN_DELAY);
+        };
+        const onHoverOut = (event) => {
+            const t = event.target;
+            if (!t || !t.closest) return;
+            const anchor = t.closest(`[${FOOTER_ATTR}]`);
+            if (anchor) {
+                const to = event.relatedTarget;
+                if (to && to.closest && to.closest(`[${FOOTER_ATTR}]`) === anchor) return;
+                clearHoverOpen();
+                if (hoverSuppressed === anchor) hoverSuppressed = null;
+                if (detailAnchor === anchor) scheduleHoverClose(anchor);
+                return;
+            }
+            if (detailPanel && detailPanel.contains(t) && detailAnchor) {
+                scheduleHoverClose(detailAnchor);
+            }
+        };
+        document.addEventListener('mouseover', onHoverOver, true);
+        document.addEventListener('mouseout', onHoverOut, true);
+
+        window.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && detailPanel && detailPanel.hasAttribute('data-open')) {
+                closeFooterDetail();
+            }
+        }, true);
+        // Scroll re-anchors fixed positioning, so the panel closes there.
+        window.addEventListener('scroll', () => {
+            if (detailPanel && detailPanel.hasAttribute('data-open')) closeFooterDetail();
+        }, { capture: true, passive: true });
+        window.addEventListener('resize', () => {
+            if (detailPanel && detailPanel.hasAttribute('data-open') && detailAnchor) {
+                positionFooterDetail(detailAnchor);
+            }
         });
     }
 
@@ -1204,20 +1906,25 @@
                     dur,
                 });
             }
+            if (ctx.convId && ctx.messageId && total > 0) {
+                // addTotals dedupes by assistant message id, so this is safe
+                // even when the SSE live path already counted the turn.
+                addTotals(ctx.convId, ctx.messageId, ctx.turnKey || '', total,
+                    !!enc, '');
+            }
         }
 
         if (!badge) return;
         badge.style.opacity = '.55';
-        setBadge(avg
-            ? `${fmtRate(avg)} tok/s · ${fmtTok(total)} tok · ${fmtDur(dur)}`
-            : '');
-        if (!avg) badge.style.display = 'none';
+        badge.style.display = avg ? 'inline-flex' : 'none';
+        setBadge(avg ? [`${fmtRate(avg)} tok/s`, fmtTok(total)] : []);
     }
 
     let lastFooterTick = 0;
     function sample(now) {
         const conv = convOf(location.pathname);
         if (conv !== curConv) {
+            const prevConv = curConv;
             curConv = conv;
             if (badge) badge.style.display = 'none';
             badgeFor = null;
@@ -1227,6 +1934,12 @@
             if (activeStream && !activeStream.convOk && !activeStream.ended &&
                 !activeStream.finalized) {
                 activeStream.conv = conv;
+            }
+            // A brand-new conversation starts under an optimistic local id;
+            // once the real id lands, merge any totals recorded under it.
+            if (conv && prevConv && prevConv.startsWith('local-') &&
+                !conv.startsWith('local-')) {
+                migrateTotals(prevConv, conv);
             }
             scheduleSync();
         }
@@ -1261,17 +1974,21 @@
                 if (ms.lastRate > 0) {
                     badgeHideAt = 0;
                     if (!badge) badge = makeBadge();
-                    badge.style.display = '';
+                    badge.style.display = 'inline-flex';
                     badge.style.opacity = idle > IDLE_MS ? '.4' : '1';
-                    const model = formatModelLabel({
-                        reqModel: st.reqModel,
-                        resolvedModel: ms.resolvedModel || st.resolvedModel,
-                        modelSlug: ms.modelSlug || st.modelSlug,
-                    });
-                    const liveText = model
-                        ? `${model} · ${fmtRate(ms.lastRate)} tok/s`
-                        : `${fmtRate(ms.lastRate)} tok/s`;
-                    setBadge(liveText);
+                    // Live TTFT is client-measured (request start → first
+                    // delta); the server's server_ttfvt_ms arrives with the
+                    // end-of-stream metadata and lands in the footer then.
+                    // Model name deliberately omitted — the picker already
+                    // shows it and the badge stays focused on live numbers.
+                    const ttftVal = (st.reqStartT && ms.t0 && ms.t0 > st.reqStartT)
+                        ? (ms.t0 - st.reqStartT) / 1000 : null;
+                    const parts = [];
+                    if (ttftVal !== null) parts.push(`ttft ${fmtDur(ttftVal)}`);
+                    parts.push(`${fmtRate(ms.lastRate)} tok/s`);
+                    const liveTok = Math.max(0, ms.total - ms.bulk);
+                    if (liveTok > 0) parts.push(fmtTok(liveTok));
+                    setBadge(parts);
                 }
             }
         }
@@ -1355,11 +2072,11 @@
             if (dst.lastRate <= 0) continue;
 
             if (!badge) badge = makeBadge();
-            badge.style.display = '';
+            badge.style.display = 'inline-flex';
             badgeFor = el;
             badgeHideAt = 0;
             badge.style.opacity = idle > IDLE_MS ? '.4' : '1';
-            setBadge(`${fmtRate(dst.lastRate)} tok/s`);
+            setBadge([`${fmtRate(dst.lastRate)} tok/s`]);
         }
     }
 
@@ -1410,6 +2127,7 @@
     function startObserver() {
         if (observing || !document.documentElement) return observing;
         ensureStyle();
+        installDetailDismiss();
         observer.observe(document.documentElement, {
             childList: true, subtree: true, characterData: true,
             characterDataOldValue: true,
